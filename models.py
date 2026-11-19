@@ -1,5 +1,5 @@
 import db
-from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, Float, Text, UniqueConstraint
+from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, Float, Text
 from sqlalchemy import DateTime, Date
 from sqlalchemy.orm import relationship
 from flask_login import UserMixin
@@ -854,12 +854,11 @@ class CalidadRegistro(db.Base):
 
 
 class HorarioSemanal(db.Base):
-    """PDF del horario de una semana ISO."""
+    """PDF del horario de una semana ISO. Puede haber varios por semana."""
     __tablename__ = "horario_semanal"
-    __table_args__ = (UniqueConstraint("anio", "semana", name="uq_horario_anio_semana"),)
     id = Column(Integer, primary_key=True)
     anio = Column(Integer, nullable=False, index=True)
-    semana = Column(Integer, nullable=False)
+    semana = Column(Integer, nullable=False, index=True)
     nombre_original = Column(String(300), nullable=False, default="")
     nombre_archivo = Column(String(80), nullable=False, default="")
     usuario = Column(String(100), default="")

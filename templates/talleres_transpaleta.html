@@ -9,7 +9,7 @@
 </head>
 <body>
 <div class="top-bar">
-       <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo de la empresa">
+       <a href="/portada"><img src="{{ url_for('static', filename='logo.png') }}" alt="Logo de la empresa"></a>
         <a class="top-user"> {{ current_user.username }}</a>
         <a href="/logout" class="top-button">Cerrar sesión</a>
 </div>

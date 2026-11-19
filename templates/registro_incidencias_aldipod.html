@@ -342,7 +342,7 @@
 </head>
 <body>
     <div class="top-bar">
-        <a href="{% if current_user.username|lower == 'yramos' %}/portada{% else %}/index{% endif %}">
+        <a href="/portada">
             <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo Alditraex">
         </a>
         <span class="top-user" style="position: absolute; left: 50%; transform: translateX(-50%);">{{ current_user.username if current_user.is_authenticated else 'No logueado' }}</span>

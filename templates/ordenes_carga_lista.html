@@ -176,6 +176,35 @@
         .acciones-cell .btn {
             margin-right: 4px;
         }
+        .buscador {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+        .buscador input[type="search"] {
+            flex: 1;
+            min-width: 220px;
+            padding: 8px 12px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .buscador label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #333;
+        }
+        .buscador input[type="date"] {
+            padding: 7px 8px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+        }
         @media screen and (max-width: 768px) {
             .top-bar {
                 flex-direction: column;
@@ -245,6 +274,15 @@
         {% endwith %}
 
         <div class="content-card">
+            <form class="buscador" method="get" action="{{ url_for('lista_ordenes_carga') }}">
+                <input type="search" name="q" value="{{ busqueda or '' }}" placeholder="Nº de orden, destino, proveedor, población, país o referencia">
+                <label>Desde <input type="date" name="desde" value="{{ desde or '' }}"></label>
+                <label>Hasta <input type="date" name="hasta" value="{{ hasta or '' }}"></label>
+                <button class="btn btn-primary" type="submit"><i class="fas fa-search"></i> Buscar</button>
+                {% if busqueda or desde or hasta %}
+                <a class="btn btn-secondary" href="{{ url_for('lista_ordenes_carga') }}">Ver todas</a>
+                {% endif %}
+            </form>
             <div style="overflow-x: auto;">
                 <table>
                     <thead>
@@ -288,7 +326,7 @@
                             </td>
                         </tr>
                         {% else %}
-                        <tr class="empty-row"><td colspan="7">No hay órdenes registradas.</td></tr>
+                        <tr class="empty-row"><td colspan="7">{% if busqueda or desde or hasta %}Ninguna orden coincide con el filtro.{% else %}No hay órdenes registradas.{% endif %}</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

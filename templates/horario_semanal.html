@@ -32,20 +32,26 @@
         .num { font-size: 14px; font-weight: 700; line-height: 1; }
         .dias { font-size: 10px; margin: 1px 0 2px; line-height: 1.15; }
         .cruz { font-size: 13px; line-height: 1; }
-        .pie { display: flex; align-items: center; justify-content: center; gap: 4px; }
-        .abrir { background: #1f7a4d; color: white; text-decoration: none; border-radius: 4px; padding: 1px 6px; font-size: 11px; line-height: 1.4; }
+        .docs { display: flex; flex-direction: column; gap: 1px; max-height: 42px; overflow: auto; width: 100%; align-items: stretch; }
+        .doc { display: flex; align-items: center; justify-content: center; gap: 2px; }
+        .abrir { background: #1f7a4d; color: white; text-decoration: none; border-radius: 4px; padding: 1px 5px; font-size: 10px; line-height: 1.35; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .abrir:hover { background: #17633e; }
+        .pie { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 1px; }
         form.subir, form.quitar { margin: 0; }
-        form.subir { position: absolute; inset: 0; z-index: 2; }
-        form.subir input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-        button.subir { background: transparent; color: inherit; border: none; font: inherit; font-size: 13px; line-height: 1; padding: 0; cursor: pointer; }
-        button.quitar { background: transparent; color: #8d2f2f; border: none; font-size: 12px; line-height: 1; padding: 0 2px; cursor: pointer; }
+        form.subir.lleno { position: absolute; inset: 0; z-index: 2; }
+        form.subir.lleno input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        form.subir.extra { position: relative; z-index: 3; }
+        form.subir.extra label { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 16px; border-radius: 4px; background: #1f7a4d; color: #fff; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; }
+        form.subir.extra label:hover { background: #17633e; }
+        form.subir.extra input[type=file] { display: none; }
+        button.quitar { background: transparent; color: #8d2f2f; border: none; font-size: 11px; line-height: 1; padding: 0 1px; cursor: pointer; }
         @media (max-width: 900px) {
             body { overflow: auto; height: auto; }
             .top-bar { padding: 2px 10px; }
             .container { height: auto; }
             .rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); grid-template-rows: none; height: auto; }
-            .caja { min-height: 68px; }
+            .caja { min-height: 78px; }
+            .docs { max-height: none; }
         }
     </style>
 </head>
@@ -57,7 +63,7 @@
     </div>
     <div class="container">
         <h1>Horario semanal {{ anio }}</h1>
-        <p class="sub">Cada recuadro es una semana. Debajo del número están los días que abarca, de lunes a domingo.</p>
+        <p class="sub">Cada recuadro es una semana. Se pueden guardar varios PDF en la misma semana.</p>
         {% with mensajes = get_flashed_messages() %}
         {% if mensajes %}
         <div class="aviso">{% for mensaje in mensajes %}<div>{{ mensaje }}</div>{% endfor %}</div>
@@ -80,21 +86,36 @@
         </div>
         <div class="rejilla">
             {% for semana in semanas %}
-            <article class="caja {{ 'llena' if semana.registro else 'vacia' }} {{ 'actual' if semana.actual else '' }}" {% if not semana.registro %}title="Sin archivo"{% endif %}>
+            <article class="caja {{ 'llena' if semana.registros else 'vacia' }} {{ 'actual' if semana.actual else '' }}" {% if not semana.registros %}title="Sin archivo"{% endif %}>
                 <div class="num">{{ semana.numero }}</div>
                 <div class="dias">{{ semana.dias }}</div>
-                {% if semana.registro %}
-                <div class="pie">
-                    <a class="abrir" href="{{ url_for('horario_semanal_archivo', horario_id=semana.registro.id) }}" target="_blank">Abrir</a>
-                    {% if puede_gestionar %}
-                    <form class="quitar" method="post" action="{{ url_for('horario_semanal_borrar', horario_id=semana.registro.id) }}" onsubmit="return confirm('¿Quitar el horario de esta semana?');">
-                        <input type="hidden" name="anio" value="{{ anio }}">
-                        <button type="submit" class="quitar" title="Quitar" aria-label="Quitar horario de la semana {{ semana.numero }}">✕</button>
-                    </form>
-                    {% endif %}
+                {% if semana.registros %}
+                <div class="docs">
+                    {% for reg in semana.registros %}
+                    <div class="doc">
+                        <a class="abrir" href="{{ url_for('horario_semanal_archivo', horario_id=reg.id) }}" target="_blank" title="{{ reg.nombre_original or ('PDF ' ~ loop.index) }}">{% if semana.registros|length > 1 %}{{ loop.index }}. {% endif %}Abrir</a>
+                        {% if puede_gestionar %}
+                        <form class="quitar" method="post" action="{{ url_for('horario_semanal_borrar', horario_id=reg.id) }}" onsubmit="return confirm('¿Quitar este PDF de la semana {{ semana.numero }}?');">
+                            <input type="hidden" name="anio" value="{{ anio }}">
+                            <button type="submit" class="quitar" title="Quitar" aria-label="Quitar PDF de la semana {{ semana.numero }}">✕</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
                 </div>
+                {% if puede_gestionar %}
+                <div class="pie">
+                    <form class="subir extra" method="post" action="{{ url_for('horario_semanal_subir') }}" enctype="multipart/form-data">
+                        <input type="hidden" name="anio" value="{{ anio }}">
+                        <input type="hidden" name="semana" value="{{ semana.numero }}">
+                        <label title="Añadir otro PDF a la semana {{ semana.numero }}">+
+                            <input type="file" name="archivo" accept="application/pdf,.pdf" aria-label="Añadir PDF a la semana {{ semana.numero }}" onchange="if (this.files.length) this.form.submit()">
+                        </label>
+                    </form>
+                </div>
+                {% endif %}
                 {% elif puede_gestionar %}
-                <form class="subir" method="post" action="{{ url_for('horario_semanal_subir') }}" enctype="multipart/form-data">
+                <form class="subir lleno" method="post" action="{{ url_for('horario_semanal_subir') }}" enctype="multipart/form-data">
                     <input type="hidden" name="anio" value="{{ anio }}">
                     <input type="hidden" name="semana" value="{{ semana.numero }}">
                     <input type="file" name="archivo" accept="application/pdf,.pdf" title="Sin archivo" aria-label="PDF de la semana {{ semana.numero }}" onchange="if (this.files.length) this.form.submit()">

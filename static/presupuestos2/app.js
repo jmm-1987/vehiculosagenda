@@ -405,6 +405,7 @@ async function savePres(withPdf){
       observaciones:U($("#pObs").value),
       emailEnvio:L($("#pEmailEnvio").value),
       enviadoEn:prev&&prev.enviadoEn||null,enviadoA:prev&&prev.enviadoA||"",
+      justificante:prev&&prev.justificante||null,
       creadoPor:prev?prev.creadoPor:(Me.id||null),creadoPorNombre:prev?(prev.creadoPorNombre||""):(Me.id?"":Me.manual),
       creadoEn:prev?prev.creadoEn:new Date().toISOString(),modificadoEn:new Date().toISOString(),modificadoPor:Me.id||null};
     await Store.set("presupuestos",id,doc);
@@ -489,7 +490,7 @@ async function drawGrid(){
   if(!list.length){w.innerHTML=`<div class="empty-state"><b>Ningún presupuesto coincide</b>Cambia el rango de fechas o los filtros.</div>`;return}
   const names=await userNames(list.map(p=>p.creadoPor));
   w.innerHTML=`<table class="data compact"><thead><tr><th>Nº</th><th>Fecha</th><th>Cliente</th><th>Recorrido</th><th class="r">Bultos</th><th class="r">Peso</th><th class="r">PVKG</th><th class="r">Kg / pal.</th><th class="r">Porte</th><th class="r">Comb.</th><th class="r">IVA</th><th class="r">Total</th><th>Estado</th><th>Motivo</th><th>Usuario</th><th></th></tr></thead><tbody>${
-    list.map(p=>`<tr><td><span class="num">${esc(p.codigo)}</span>${p.enviadoEn?`<span class="pill Enviado" title="${esc(textoEnvio(p))}">Enviado</span>`:""}${p.proforma?`<span class="pfc" title="Factura proforma">${esc(p.proforma.codigo)}</span>`:""}</td><td>${fmtDate(p.fecha)}</td>
+    list.map(p=>`<tr><td><span class="num">${esc(p.codigo)}</span>${p.enviadoEn?`<span class="pill Enviado" title="${esc(textoEnvio(p))}">Enviado</span>`:""}${p.justificante&&p.justificante.archivo?`<span class="pill Justificante" title="Justificante de pago subido">Justificante</span>`:""}${p.proforma?`<span class="pfc" title="Factura proforma">${esc(p.proforma.codigo)}</span>`:""}</td><td>${fmtDate(p.fecha)}</td>
     <td class="wrapcell cli"><b>${esc(p.cliente.nombre)}</b><br><span class="hint">${esc(p.cliente.cif)}</span></td>
     <td class="wrapcell rec">${esc(p.origen.pob)}${p.origen.pais!=="ES"?" <span class=\"hint\">"+esc(p.origen.pais)+"</span>":""} → ${esc(p.destino.pob)}${p.destino.pais!=="ES"?" <span class=\"hint\">"+esc(p.destino.pais)+"</span>":""}</td>
     <td class="r">${num(p.numBultos)}</td><td class="r">${num(p.peso)}</td><td class="r">${num(p.pvkg)}</td><td class="r"><b>${p.modo==="PALLETS"?num(p.numPallets)+" pal.":num(p.kgFact)}</b></td>
@@ -497,9 +498,11 @@ async function drawGrid(){
     <td><button class="pill ${esc(p.estado)}" data-st="${esc(p.id)}" title="Cambiar estado">${esc(p.estado)}</button></td>
     <td class="wrapcell mot">${p.estado==="Rechazado"?`<button data-mot="${esc(p.id)}" title="Cambiar motivo">${esc(p.motivoRechazo||"Indicar motivo")}</button>`:""}</td>
     <td class="wrapcell">${esc(names[p.creadoPor]||p.creadoPorNombre||"—")}</td>
-    <td><div class="acts"><button class="btn small" data-pdf="${esc(p.id)}" title="PDF del presupuesto">PDF</button><button class="btn small" data-mail="${esc(p.id)}" title="${p.enviadoEn?"Volver a enviar el PDF por email":"Enviar el PDF por email"}">${p.enviadoEn?"Reenviar":"Enviar"}</button><button class="btn small gold" data-pf="${esc(p.id)}" title="${p.proforma?"Descargar factura proforma "+esc(p.proforma.codigo):"Crear factura proforma"}">Proforma</button><button class="btn small ghost danger" data-del="${esc(p.id)}" aria-label="Eliminar">✕</button><button class="btn small ghost" data-ed="${esc(p.id)}">Editar</button><button class="btn small ghost" data-cp="${esc(p.id)}">Duplicar</button></div></td></tr>`).join("")
+    <td><div class="acts">${p.justificante&&p.justificante.archivo?`<button class="btn small just-si" data-just="${esc(p.id)}" title="Ver el justificante de pago">Justificante subido</button><button class="btn small just-cambiar" data-just-up="${esc(p.id)}" title="Sustituir el justificante">Cambiar</button>`:`<button class="btn small just-no" data-just-up="${esc(p.id)}" title="Subir justificante de pago, PDF o imagen">Sin justificante</button>`}<button class="btn small" data-pdf="${esc(p.id)}" title="PDF del presupuesto">PDF</button><button class="btn small" data-mail="${esc(p.id)}" title="${p.enviadoEn?"Volver a enviar el PDF por email":"Enviar el PDF por email"}">${p.enviadoEn?"Reenviar":"Enviar"}</button><button class="btn small gold" data-pf="${esc(p.id)}" title="${p.proforma?"Descargar factura proforma "+esc(p.proforma.codigo):"Crear factura proforma"}">Proforma</button><button class="btn small ghost danger" data-del="${esc(p.id)}" aria-label="Eliminar">✕</button><button class="btn small ghost" data-ed="${esc(p.id)}">Editar</button><button class="btn small ghost" data-cp="${esc(p.id)}">Duplicar</button></div></td></tr>`).join("")
   }</tbody><tfoot><tr><td colspan="7">${num(list.length)} presupuestos</td><td class="r">${num(sum.kg)}</td><td colspan="3"></td><td class="r">${eur(sum.total)}</td><td colspan="4"></td></tr></tfoot></table>`;
   const byId=id=>PRES.find(p=>p.id===id);
+  w.querySelectorAll("[data-just]").forEach(b=>b.addEventListener("click",()=>window.open("/api/presupuestos2/justificante/"+encodeURIComponent(b.dataset.just),"_blank")));
+  w.querySelectorAll("[data-just-up]").forEach(b=>b.addEventListener("click",()=>subirJustificante(byId(b.dataset.justUp))));
   w.querySelectorAll("[data-pdf]").forEach(b=>b.addEventListener("click",()=>downloadPdf(byId(b.dataset.pdf))));
   w.querySelectorAll("[data-mail]").forEach(b=>b.addEventListener("click",()=>enviarDesdeLista(byId(b.dataset.mail))));
   w.querySelectorAll("[data-pf]").forEach(b=>b.addEventListener("click",()=>proformaFor(byId(b.dataset.pf))));
@@ -691,6 +694,31 @@ async function guardarEnvio(p){
   const d=Object.assign({},p);delete d.id;
   d.enviadoEn=new Date().toISOString();d.enviadoA=p.emailEnvio||"";
   await Store.set("presupuestos",p.id,d);
+}
+async function subirJustificante(p){
+  if(!p)return;
+  const input=document.createElement("input");
+  input.type="file";
+  input.accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
+  input.addEventListener("change",async()=>{
+    const file=input.files&&input.files[0];
+    if(!file)return;
+    const fd=new FormData();
+    fd.append("archivo",file);
+    toast("Subiendo justificante…");
+    try{
+      const res=await fetch("/api/presupuestos2/justificante/"+encodeURIComponent(p.id),{method:"POST",body:fd});
+      const data=await res.json();
+      if(!data.ok){toast(data.error||"No se pudo subir el justificante");return}
+      const just=data.justificante||{archivo:p.id,nombre:file.name,subidoEn:new Date().toISOString()};
+      const idx=PRES.findIndex(x=>x.id===p.id);
+      if(idx>=0)PRES[idx]=Object.assign({},PRES[idx],{justificante:just});
+      toast("Justificante de "+(p.codigo||"el presupuesto")+" guardado");
+      if(!$("#v-presupuestos").hidden)drawGrid();
+      else if(Store.cbs.presupuestos)Store.cbs.presupuestos(await Store._list("presupuestos"));
+    }catch(e){toast("No se pudo subir el justificante")}
+  });
+  input.click();
 }
 async function enviarDesdeLista(p){
   if(!p)return;

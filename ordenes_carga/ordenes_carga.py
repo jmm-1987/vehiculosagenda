@@ -5,6 +5,7 @@ from datetime import datetime, date
 
 from flask import render_template, redirect, url_for, request, jsonify, send_file, flash, current_app
 from flask_login import login_required, current_user
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 
@@ -152,10 +153,37 @@ def register_ordenes_carga_routes(app):
     @app.route("/ordenes_carga_internacionales")
     @login_required
     def lista_ordenes_carga():
-        ordenes = db.session.query(OrdenCargaInternacional).filter(
+        busqueda = (request.args.get("q") or "").strip()
+        desde = _parse_fecha(request.args.get("desde"))
+        hasta = _parse_fecha(request.args.get("hasta"))
+        consulta = db.session.query(OrdenCargaInternacional).filter(
             OrdenCargaInternacional.activo == True
-        ).order_by(OrdenCargaInternacional.id.desc()).all()
-        return render_template("ordenes_carga_lista.html", ordenes=ordenes)
+        )
+        if busqueda:
+            texto = busqueda.replace("\\", "").replace("%", "").replace("_", "")
+            like = f"%{texto}%"
+            consulta = consulta.filter(or_(
+                OrdenCargaInternacional.numero_orden.ilike(like),
+                OrdenCargaInternacional.nombre_entrega.ilike(like),
+                OrdenCargaInternacional.proveedor.ilike(like),
+                OrdenCargaInternacional.poblacion.ilike(like),
+                OrdenCargaInternacional.pais.ilike(like),
+                OrdenCargaInternacional.referencia.ilike(like),
+                OrdenCargaInternacional.cp.ilike(like),
+                OrdenCargaInternacional.direccion.ilike(like),
+            ))
+        if desde:
+            consulta = consulta.filter(OrdenCargaInternacional.fecha_emision >= desde)
+        if hasta:
+            consulta = consulta.filter(OrdenCargaInternacional.fecha_emision <= hasta)
+        ordenes = consulta.order_by(OrdenCargaInternacional.id.desc()).all()
+        return render_template(
+            "ordenes_carga_lista.html",
+            ordenes=ordenes,
+            busqueda=busqueda,
+            desde=desde.isoformat() if desde else "",
+            hasta=hasta.isoformat() if hasta else "",
+        )
 
     @app.route("/ordenes_carga_internacionales/nueva")
     @login_required

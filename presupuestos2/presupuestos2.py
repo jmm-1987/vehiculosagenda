@@ -5,9 +5,10 @@ import json
 import os
 import re
 import smtplib
+from datetime import datetime
 from email.message import EmailMessage
 
-from flask import jsonify, render_template, request
+from flask import jsonify, render_template, request, send_file
 from flask_login import current_user, login_required
 
 import db
@@ -18,6 +19,14 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _CLAVE_RE = re.compile(r"^[A-Z]{2,3}-\d{4}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+_DIR_JUSTIFICANTES = os.path.join(os.path.dirname(_ENV_PATH), "justificantes_presupuestos")
+_TIPOS_JUSTIFICANTE = {
+    ".pdf": ("application", "pdf"),
+    ".jpg": ("image", "jpeg"),
+    ".jpeg": ("image", "jpeg"),
+    ".png": ("image", "png"),
+    ".webp": ("image", "webp"),
+}
 
 
 def _usuario() -> str:
@@ -115,12 +124,42 @@ def _cfg(valores: dict, clave: str, defecto: str = "") -> str:
     return os.environ.get(clave, defecto)
 
 
-def _contacto_presupuesto(codigo: str, serie: str) -> str:
+def _es_navalmoral(codigo: str, serie: str) -> bool:
     serie = (serie or "").strip().upper()
     codigo = (codigo or "").strip().upper()
-    if serie == "NAV" or codigo.startswith("NAV"):
+    return serie == "NAV" or codigo.startswith("NAV")
+
+
+def _contacto_presupuesto(codigo: str, serie: str) -> str:
+    if _es_navalmoral(codigo, serie):
         return "presupuestosnavalmoral@alditraex.es"
     return "presupuestos@alditraex.es"
+
+
+def _cuenta_envio(valores: dict, navalmoral: bool) -> tuple[str, str, str, str, str, str] | str:
+    """Devuelve host, puerto, usuario, contraseña, remitente y tls, o un texto de error."""
+    if navalmoral:
+        host = _cfg(valores, "SMTP_NAV_HOST") or _cfg(valores, "SMTP_HOST")
+        puerto = _cfg(valores, "SMTP_NAV_PORT") or _cfg(valores, "SMTP_PORT", "587")
+        usuario = _cfg(valores, "SMTP_NAV_USER")
+        password = _cfg(valores, "SMTP_NAV_PASSWORD")
+        remitente = _cfg(valores, "SMTP_NAV_FROM") or usuario
+        tls = _cfg(valores, "SMTP_NAV_USE_TLS") or _cfg(valores, "SMTP_USE_TLS", "1")
+        if not usuario or not password or not remitente:
+            return (
+                "La cuenta de Navalmoral no está configurada. "
+                "Rellena SMTP_NAV_USER, SMTP_NAV_PASSWORD y SMTP_NAV_FROM en el archivo .env y reinicia."
+            )
+    else:
+        host = _cfg(valores, "SMTP_HOST")
+        puerto = _cfg(valores, "SMTP_PORT", "587")
+        usuario = _cfg(valores, "SMTP_USER")
+        password = _cfg(valores, "SMTP_PASSWORD")
+        remitente = _cfg(valores, "SMTP_FROM") or usuario
+        tls = _cfg(valores, "SMTP_USE_TLS", "1")
+    if not host or not usuario or not password or not remitente:
+        return "La cuenta de envío no está configurada. Rellena el archivo .env y reinicia la aplicación."
+    return host, puerto, usuario, password, remitente, tls
 
 
 def _email_de_quien_envia() -> str:
@@ -132,34 +171,17 @@ def _email_de_quien_envia() -> str:
     return ""
 
 
-def _enviar_pdf(destino: str, codigo: str, pdf: bytes, nombre: str, serie: str = "", copia: str = "") -> str | None:
-    valores = _leer_env()
-    host = _cfg(valores, "SMTP_HOST")
-    usuario = _cfg(valores, "SMTP_USER")
-    password = _cfg(valores, "SMTP_PASSWORD")
-    remitente = _cfg(valores, "SMTP_FROM") or usuario
-    if not host or not usuario or not password or not remitente:
-        return "La cuenta de envío no está configurada. Rellena el archivo .env y reinicia la aplicación."
+def _entregar_correo(mensaje: EmailMessage, navalmoral: bool) -> str | None:
+    cuenta = _cuenta_envio(_leer_env(), navalmoral)
+    if isinstance(cuenta, str):
+        return cuenta
+    host, puerto_txt, usuario, password, remitente, tls_txt = cuenta
     try:
-        puerto = int(_cfg(valores, "SMTP_PORT", "587") or "587")
+        puerto = int(puerto_txt or "587")
     except ValueError:
-        return "SMTP_PORT no es un número."
-    tls = _cfg(valores, "SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
-    mensaje = EmailMessage()
-    mensaje["Subject"] = f"Presupuesto {codigo}" if codigo else "Presupuesto Alditraex"
+        return "El puerto SMTP no es un número."
+    tls = (tls_txt or "").lower() not in ("0", "false", "no")
     mensaje["From"] = remitente
-    mensaje["To"] = destino
-    if copia and copia != destino:
-        mensaje["Cc"] = copia
-    ref = f" {codigo}" if codigo else ""
-    contacto = _contacto_presupuesto(codigo, serie)
-    mensaje.set_content(
-        f"Adjuntamos el presupuesto solicitado{ref}\n\n"
-        "Quedamos pendientes de recibir el justificante de ingreso para poder poner en marcha el servicio solicitado\n\n"
-        f"Si tiene alguna duda contacte con {contacto}\n\n"
-        "Muchas gracias"
-    )
-    mensaje.add_attachment(pdf, maintype="application", subtype="pdf", filename=nombre or "presupuesto.pdf")
     try:
         with smtplib.SMTP(host, puerto, timeout=30) as smtp:
             if tls:
@@ -169,6 +191,65 @@ def _enviar_pdf(destino: str, codigo: str, pdf: bytes, nombre: str, serie: str =
     except Exception:
         return "No se pudo enviar el email. Revisa los datos de la cuenta en el archivo .env."
     return None
+
+
+def _enviar_pdf(destino: str, codigo: str, pdf: bytes, nombre: str, serie: str = "", copia: str = "") -> str | None:
+    navalmoral = _es_navalmoral(codigo, serie)
+    mensaje = EmailMessage()
+    mensaje["Subject"] = f"Presupuesto {codigo}" if codigo else "Presupuesto Alditraex"
+    mensaje["To"] = destino
+    if copia and copia != destino:
+        mensaje["Cc"] = copia
+    contacto = _contacto_presupuesto(codigo, serie)
+    mensaje.set_content(
+        "Gracias por contar con Alditraex para su consulta.\n"
+        "\n"
+        "Le adjuntamos el presupuesto que nos ha solicitado, con el detalle del servicio\n"
+        "y el precio. Lo hemos preparado a partir de la información que nos ha facilitado,\n"
+        "buscando la opción que mejor se ajusta a sus necesidades.\n"
+        "\n"
+        "Si desea comentar algún punto, ajustar el servicio o resolver cualquier duda,\n"
+        "estaremos encantados de atenderle. Para confirmar el presupuesto, basta con adjuntar\n"
+        "justificante de transferencia y enviarnos datos completos de donde recoger y entregar.\n"
+        "\n"
+        "Quedamos a su disposición y confiamos en poder trabajar pronto con usted.\n"
+        "\n"
+        "Reciba un cordial saludo,\n"
+        "\n"
+        "\n"
+        "PRESUPUESTO ALDITRAEX\n"
+        f"{contacto}"
+    )
+    mensaje.add_attachment(pdf, maintype="application", subtype="pdf", filename=nombre or "presupuesto.pdf")
+    return _entregar_correo(mensaje, navalmoral)
+
+
+def _carpeta_justificantes() -> str | None:
+    try:
+        os.makedirs(_DIR_JUSTIFICANTES, exist_ok=True)
+    except OSError:
+        return None
+    if not os.access(_DIR_JUSTIFICANTES, os.W_OK):
+        return None
+    return _DIR_JUSTIFICANTES
+
+
+def _nombre_justificante_valido(doc_id: str, nombre: str) -> bool:
+    if not nombre or os.path.basename(nombre) != nombre:
+        return False
+    return re.fullmatch(re.escape(doc_id) + r"\.(pdf|jpe?g|png|webp)", nombre, re.I) is not None
+
+
+def _borrar_justificantes(doc_id: str) -> None:
+    if not os.path.isdir(_DIR_JUSTIFICANTES):
+        return
+    for extension in _TIPOS_JUSTIFICANTE:
+        ruta = os.path.join(_DIR_JUSTIFICANTES, doc_id + extension)
+        if os.path.isfile(ruta):
+            try:
+                os.remove(ruta)
+            except OSError:
+                pass
 
 
 def register_presupuestos2_routes(app):
@@ -217,6 +298,8 @@ def register_presupuestos2_routes(app):
         if fila is not None:
             db.session.delete(fila)
             db.session.commit()
+            if coleccion == "presupuestos":
+                _borrar_justificantes(doc_id)
         return jsonify({"ok": True})
 
     @app.route("/api/presupuestos2/siguiente-numero", methods=["POST"])
@@ -247,6 +330,75 @@ def register_presupuestos2_routes(app):
         _guardar("contadores", clave, {"ultimo": numero})
         db.session.commit()
         return jsonify({"ok": True, "numero": numero})
+
+    @app.route("/api/presupuestos2/justificante/<doc_id>", methods=["GET"])
+    @login_required
+    def presupuestos2_ver_justificante(doc_id):
+        if not _ID_RE.fullmatch(doc_id):
+            return "Identificador no válido", 400
+        fila = (
+            db.session.query(Presupuesto2Documento)
+            .filter_by(coleccion="presupuestos", doc_id=doc_id)
+            .first()
+        )
+        if fila is None:
+            return "Presupuesto no encontrado", 404
+        nombre = ((_datos(fila).get("justificante") or {}).get("archivo") or "")
+        if not _nombre_justificante_valido(doc_id, nombre):
+            return "Este presupuesto no tiene justificante", 404
+        ruta = os.path.join(_DIR_JUSTIFICANTES, nombre)
+        if not os.path.isfile(ruta):
+            return "El justificante no está en el servidor", 404
+        extension = os.path.splitext(nombre)[1].lower()
+        tipo = _TIPOS_JUSTIFICANTE.get(extension, ("application", "octet-stream"))
+        return send_file(ruta, mimetype=f"{tipo[0]}/{tipo[1]}", download_name=nombre, as_attachment=False)
+
+    @app.route("/api/presupuestos2/justificante/<doc_id>", methods=["POST"])
+    @login_required
+    def presupuestos2_subir_justificante(doc_id):
+        if not _ID_RE.fullmatch(doc_id):
+            return jsonify({"ok": False, "error": "Identificador no válido"}), 400
+        fila = (
+            db.session.query(Presupuesto2Documento)
+            .filter_by(coleccion="presupuestos", doc_id=doc_id)
+            .first()
+        )
+        if fila is None:
+            return jsonify({"ok": False, "error": "Presupuesto no encontrado"}), 404
+        archivo = request.files.get("archivo")
+        if archivo is None or not archivo.filename:
+            return jsonify({"ok": False, "error": "No llega el justificante."}), 400
+        extension = os.path.splitext(archivo.filename)[1].lower()
+        if extension not in _TIPOS_JUSTIFICANTE:
+            return jsonify({"ok": False, "error": "El justificante tiene que ser un PDF o una imagen."}), 400
+        contenido = archivo.read(15 * 1024 * 1024 + 1)
+        if not contenido:
+            return jsonify({"ok": False, "error": "El archivo está vacío."}), 400
+        if len(contenido) > 15 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "El justificante supera los 15 MB."}), 400
+        carpeta = _carpeta_justificantes()
+        if carpeta is None:
+            return jsonify({"ok": False, "error": "No se puede guardar el justificante en el servidor."}), 500
+        _borrar_justificantes(doc_id)
+        guardado = doc_id + extension
+        ruta = os.path.join(carpeta, guardado)
+        try:
+            with open(ruta, "wb") as salida:
+                salida.write(contenido)
+        except OSError:
+            return jsonify({"ok": False, "error": "No se pudo guardar el justificante."}), 500
+        datos = _datos(fila)
+        original = os.path.basename(archivo.filename).replace('"', "")[:120] or guardado
+        justificante = {
+            "archivo": guardado,
+            "nombre": original,
+            "subidoEn": datetime.now().isoformat(timespec="seconds"),
+            "subidoPor": _usuario(),
+        }
+        datos["justificante"] = justificante
+        _guardar("presupuestos", doc_id, datos)
+        db.session.commit()
+        return jsonify({"ok": True, "justificante": justificante})
 
     @app.route("/api/presupuestos2/enviar", methods=["POST"])
     @login_required

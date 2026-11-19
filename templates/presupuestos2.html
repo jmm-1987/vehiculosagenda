@@ -28,6 +28,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
 header.top .wrap{display:flex;align-items:center;gap:16px;padding-block:7px;flex-wrap:wrap}
 .logo{background:#fff;border-radius:5px;padding:3px 6px;display:flex;align-items:center}
+.logo a{display:flex;line-height:0}
 .logo img{height:30px;width:auto;display:block}
 .apptitle{font-family:var(--display);font-weight:600;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);border-left:2px solid var(--gold);padding-left:10px;line-height:1.15}
 .apptitle b{display:block;color:var(--ink);font-size:15px;letter-spacing:.04em}
@@ -141,6 +142,7 @@ table.data tfoot td{font-weight:700;border-top:2px solid var(--ink);background:v
 .pill.Aceptado{background:var(--ok-soft);color:var(--ok)}
 .pill.Rechazado{background:var(--bad-soft);color:var(--bad)}
 .pill.Enviado{background:var(--ok-soft);color:var(--ok);cursor:default;margin-left:6px}
+.pill.Justificante{background:var(--ok-soft);color:var(--ok);cursor:default;margin-left:6px}
 .serie{font-size:10px;font-weight:700;letter-spacing:.06em;padding:0 4px;border-radius:2px;background:var(--asphalt);color:var(--on-asphalt);margin-right:2px}
 .empty-state{padding:34px 16px;text-align:center;color:var(--muted)}
 .empty-state b{display:block;font-family:var(--display);font-size:16px;color:var(--ink);margin-bottom:4px}
@@ -158,6 +160,10 @@ table.data.compact .mot button{all:unset;cursor:pointer;color:inherit;text-decor
 table.data.compact .pill{font-size:10px;padding:1px 6px}
 table.data.compact .acts{display:grid;grid-template-columns:auto auto auto;gap:2px 3px;justify-content:start}
 table.data.compact .acts .btn{font-size:10.5px;padding:1px 5px;justify-content:center}
+table.data.compact .acts .just-no,table.data.compact .acts .just-si,table.data.compact .acts .just-cambiar{grid-column:1 / -1;font-weight:700}
+table.data.compact .acts .just-no{background:var(--bad-soft);color:var(--bad);border-color:var(--bad)}
+table.data.compact .acts .just-si{background:var(--ok-soft);color:var(--ok);border-color:var(--ok)}
+table.data.compact .acts .just-cambiar{font-weight:600}
 .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
 .modal{position:fixed;inset:0;background:rgba(10,12,16,.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:max(20px,env(safe-area-inset-top,0px)) 16px 20px;overflow:auto}
 .modal .box{background:var(--surface);border-radius:var(--r);width:100%;max-width:640px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
@@ -194,7 +200,7 @@ table.rate tr.perkg td{background:var(--surface-2)}
 
 <div id="banner" class="banner" hidden><div class="wrap" id="bannerText"></div></div>
 <header class="top"><div class="wrap">
-  <div class="logo"><img src="{{ url_for('static', filename='logo.png') }}" alt="Alditraex"></div>
+  <div class="logo"><a href="/portada"><img src="{{ url_for('static', filename='logo.png') }}" alt="Alditraex"></a></div>
   <div class="apptitle">Tarificador<b>Alditraex</b></div>
   <nav class="tabs" id="tabs">
     <a href="#nuevo" data-v="nuevo">Nuevo presupuesto</a>

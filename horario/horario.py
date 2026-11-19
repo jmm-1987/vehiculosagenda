@@ -1,4 +1,4 @@
-"""Horario semanal: una casilla por semana del año y un PDF opcional."""
+"""Horario semanal: una casilla por semana del año y uno o varios PDF."""
 from __future__ import annotations
 
 import logging
@@ -9,6 +9,7 @@ from datetime import date, datetime
 
 from flask import flash, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -182,7 +183,54 @@ def _fallo(exc: Exception, anio: int):
     return _volver(anio)
 
 
+def asegurar_varios_por_semana() -> None:
+    """Quita la restricción antigua de un solo PDF por semana (SQLite)."""
+    try:
+        with db.engine.begin() as conn:
+            existe = conn.execute(
+                text(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type='table' AND name='horario_semanal'"
+                )
+            ).fetchone()
+            if not existe:
+                return
+            indices = conn.execute(text("PRAGMA index_list(horario_semanal)")).fetchall()
+            unicos = []
+            for fila in indices:
+                # PRAGMA index_list: seq, name, unique, origin, partial
+                if len(fila) >= 3 and fila[2]:
+                    unicos.append(fila[1])
+            if not unicos:
+                return
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS horario_semanal_multi ("
+                "id INTEGER PRIMARY KEY,"
+                "anio INTEGER NOT NULL,"
+                "semana INTEGER NOT NULL,"
+                "nombre_original VARCHAR(300) NOT NULL DEFAULT '',"
+                "nombre_archivo VARCHAR(80) NOT NULL DEFAULT '',"
+                "usuario VARCHAR(100) DEFAULT '',"
+                "fecha_subida DATETIME NOT NULL"
+                ")"
+            ))
+            conn.execute(text(
+                "INSERT INTO horario_semanal_multi "
+                "(id, anio, semana, nombre_original, nombre_archivo, usuario, fecha_subida) "
+                "SELECT id, anio, semana, nombre_original, nombre_archivo, usuario, fecha_subida "
+                "FROM horario_semanal"
+            ))
+            conn.execute(text("DROP TABLE horario_semanal"))
+            conn.execute(text("ALTER TABLE horario_semanal_multi RENAME TO horario_semanal"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_horario_semanal_anio ON horario_semanal (anio)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_horario_semanal_semana ON horario_semanal (semana)"))
+            logger.info("Horario semanal: ya admite varios PDF por semana")
+    except Exception:
+        logger.exception("No se pudo adaptar horario_semanal a varios PDF por semana")
+
+
 def register_horario_routes(app):
+    asegurar_varios_por_semana()
 
     @app.route("/horario-semanal")
     @login_required
@@ -193,12 +241,16 @@ def register_horario_routes(app):
             flash(str(exc))
             anio = date.today().year
         semanas = _semanas(anio)
-        guardados = {
-            fila.semana: fila
-            for fila in db.session.query(HorarioSemanal).filter_by(anio=anio).all()
-        }
+        guardados: dict[int, list] = {}
+        for fila in (
+            db.session.query(HorarioSemanal)
+            .filter_by(anio=anio)
+            .order_by(HorarioSemanal.fecha_subida.asc(), HorarioSemanal.id.asc())
+            .all()
+        ):
+            guardados.setdefault(fila.semana, []).append(fila)
         for semana in semanas:
-            semana["registro"] = guardados.get(semana["numero"])
+            semana["registros"] = guardados.get(semana["numero"], [])
         return render_template(
             "horario_semanal.html",
             anio=anio,
@@ -219,28 +271,21 @@ def register_horario_routes(app):
             data, original = _leer_pdf(request.files.get("archivo"))
             escrito = f"{uuid.uuid4().hex}.pdf"
             _escribir(escrito, data)
-            fila = db.session.query(HorarioSemanal).filter_by(anio=anio, semana=semana).first()
-            anterior = None
-            if fila is None:
-                fila = HorarioSemanal(anio=anio, semana=semana, fecha_subida=datetime.now())
-                db.session.add(fila)
-            else:
-                anterior = fila.nombre_archivo
-            fila.nombre_original = original
-            fila.nombre_archivo = escrito
-            fila.usuario = _usuario()
-            fila.fecha_subida = datetime.now()
+            fila = HorarioSemanal(
+                anio=anio,
+                semana=semana,
+                nombre_original=original,
+                nombre_archivo=escrito,
+                usuario=_usuario(),
+                fecha_subida=datetime.now(),
+            )
+            db.session.add(fila)
             db.session.commit()
-            flash(f"Horario de la semana {semana} guardado.")
+            flash(f"PDF añadido a la semana {semana}.")
         except Exception as exc:
             if escrito:
                 _borrar_archivo(escrito)
             return _fallo(exc, anio)
-        if anterior and anterior != escrito:
-            try:
-                _borrar_archivo(anterior)
-            except OSError:
-                logger.exception("No se pudo borrar el PDF anterior del horario")
         return _volver(anio)
 
     @app.route("/horario-semanal/borrar/<int:horario_id>", methods=["POST"])
@@ -260,7 +305,7 @@ def register_horario_routes(app):
                 _borrar_archivo(nombre)
             except OSError:
                 logger.exception("No se pudo borrar el PDF del horario")
-            flash("Horario quitado.")
+            flash("PDF quitado.")
             return _volver(anio)
         except Exception as exc:
             return _fallo(exc, anio)
