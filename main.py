@@ -48,6 +48,7 @@ from documentacion.documentacion import register_documentacion_routes
 from archivos.archivos import register_repositorio_routes
 from calidad.calidad import register_calidad_routes
 from horario.horario import register_horario_routes
+from grupajes.grupajes import register_grupajes_routes
 from permisos import permisos_usuario, ruta_permitida, tiene_restriccion, acceso_total, sembrar_permisos, permisos_guardados, puede
 from sqlalchemy import func
 
@@ -82,6 +83,10 @@ try:
     ensure_column_exists('usuario', 'permisos', 'TEXT', None)
     ensure_column_exists('usuario', 'email', 'VARCHAR(200)', '')
     ensure_column_exists('llegada_camion_linea', 'tipo', 'VARCHAR(20)', 'llegada')
+    ensure_column_exists('grupaje', 'estado', 'VARCHAR(20)', 'pendiente')
+    ensure_column_exists('grupaje', 'proveedor', 'VARCHAR(100)', '')
+    ensure_column_exists('grupaje', 'fecha', 'DATE', None)
+    ensure_column_exists('grupaje', 'destino', 'VARCHAR(200)', '')
     # La tabla factura_proforma se creará automáticamente con SQLAlchemy
 except Exception as e:
     print(f"Error en migraciones: {e}")
@@ -185,6 +190,7 @@ register_documentacion_routes(app)
 register_repositorio_routes(app)
 register_calidad_routes(app)
 register_horario_routes(app)
+register_grupajes_routes(app)
 
 with app.app_context():
     db.Base.metadata.create_all(db.engine)

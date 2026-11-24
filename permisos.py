@@ -22,6 +22,7 @@ MODULOS = (
     ("caja_reembolsos", "Reembolsos"),
     ("presupuestos", "Presupuestos"),
     ("ordenes_carga", "Órdenes"),
+    ("grupajes", "Grupajes"),
     ("deca", "DeCa"),
     ("llegadas", "Llegadas"),
     ("rectificaciones", "Rectificaciones"),
@@ -116,6 +117,10 @@ RUTAS_POR_MODULO = {
     "ordenes_carga": (
         "/ordenes_carga_internacionales",
         "/api/ordenes_carga/",
+    ),
+    "grupajes": (
+        "/grupajes",
+        "/api/grupajes",
     ),
     "deca": (
         "/deca",
@@ -332,14 +337,22 @@ def sembrar_permisos() -> None:
             if actual == "*":
                 continue
             if actual:
-                if nombre in GESTORES_MANAGER:
-                    try:
-                        data = json.loads(actual)
-                    except json.JSONDecodeError:
-                        data = None
-                    if isinstance(data, list) and "manager" not in data:
-                        data.append("manager")
-                        fila.permisos = json.dumps(sorted(set(data)))
+                try:
+                    data = json.loads(actual)
+                except json.JSONDecodeError:
+                    data = None
+                if isinstance(data, list):
+                    mods = set(str(x) for x in data)
+                    # Quien ya tenía acceso general completo recibe módulos nuevos.
+                    anteriores = MODULOS_GENERAL - {"grupajes"}
+                    if anteriores <= mods and "grupajes" in TODOS_MODULOS:
+                        mods.add("grupajes")
+                    if nombre in GESTORES_MANAGER:
+                        mods.add("manager")
+                    if MODULOS_GENERAL <= mods and "calidad" in mods:
+                        fila.permisos = "*"
+                    elif mods != set(str(x) for x in data):
+                        fila.permisos = json.dumps(sorted(mods))
                 continue
             inicial = _json_inicial(nombre)
             if inicial is not None:

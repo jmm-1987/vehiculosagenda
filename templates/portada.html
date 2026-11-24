@@ -258,6 +258,13 @@
                     <p>Gestión de órdenes de carga y transporte</p>
                 </a>
                 {% endif %}
+                {% if 'grupajes' in permisos %}
+                <a href="/grupajes" class="portada-card" style="border-top: 5px solid #2c4a6e;">
+                    <i class="fas fa-truck"></i>
+                    <h2>Grupajes</h2>
+                    <p>Contenedores, expediciones y rentabilidad</p>
+                </a>
+                {% endif %}
                 {% if 'deca' in permisos %}
                 <a href="/deca" class="portada-card" style="border-top: 5px solid #0e2a4a;">
                     <i class="fas fa-qrcode"></i>
@@ -393,6 +400,11 @@
                 <i class="fas fa-truck-loading"></i>
                 <h2>Órdenes de Carga Internacionales</h2>
                 <p>Gestión de órdenes de carga y transporte</p>
+            </a>
+            <a href="/grupajes" class="portada-card" style="border-top: 5px solid #2c4a6e;">
+                <i class="fas fa-truck"></i>
+                <h2>Grupajes</h2>
+                <p>Contenedores, expediciones y rentabilidad</p>
             </a>
             <a href="/deca" class="portada-card" style="border-top: 5px solid #0e2a4a;">
                 <i class="fas fa-qrcode"></i>

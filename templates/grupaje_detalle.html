@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grupaje {{ grupaje.numero_interno }}</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='main.css') }}">
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #eef2f6; margin: 0; }
+        .top-bar { display: flex; align-items: center; padding: 2px 30px; background: linear-gradient(to right, #ffffff, #1e3a5f); color: white; height: 50px; box-sizing: border-box; }
+        .top-bar img { width: 200px; height: 45px; object-fit: contain; }
+        .top-user { font-weight: bold; font-size: 14px; margin-left: auto; margin-right: 20px; }
+        .top-button { padding: 2px 8px; background: #c51500; color: white; text-decoration: none; border-radius: 5px; }
+        .wrap { max-width: 1100px; margin: 0 auto; padding: 18px 16px 48px; }
+        .camion { background: #fff; border: 2px solid #2c4a6e; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 28px rgba(22,50,79,.12); }
+        .cabina { background: #1e3a5f; color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .cabina h1 { margin: 0; font-size: 22px; }
+        .badge { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+        .badge.pendiente { background: #ffe8c7; color: #8a4b00; }
+        .badge.terminado { background: #d6e8ff; color: #1a4d8c; }
+        .badge.liquidado { background: #d8f3e3; color: #146c43; }
+        .cuerpo { padding: 18px; }
+        .panel { border: 1px solid #d7e0ea; border-radius: 10px; padding: 14px; margin-bottom: 14px; background: #f8fafc; }
+        .panel h2 { margin: 0 0 12px; font-size: 15px; color: #16324f; letter-spacing: .04em; text-transform: uppercase; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+        label { display: block; font-size: 12px; font-weight: 700; color: #526377; margin-bottom: 4px; }
+        input, select { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cfd8e3; border-radius: 6px; font: inherit; background: #fff; }
+        input[readonly] { background: #eef2f6; color: #526377; }
+        table { width: 100%; border-collapse: collapse; background: #fff; }
+        th, td { padding: 8px; border-bottom: 1px solid #e4ebf2; text-align: left; font-size: 13px; }
+        th { background: #1e3a5f; color: #fff; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+        .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+        .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: none; border-radius: 6px; background: #1e3a5f; color: #fff; text-decoration: none; font-size: 13px; cursor: pointer; }
+        .btn:hover { background: #162b47; }
+        .btn.ok { background: #1f7a4d; }
+        .btn.ghost { background: #6c757d; }
+        .btn.rojo { background: #c51500; }
+        .btn.sm { padding: 4px 8px; font-size: 12px; }
+        .flash { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; background: #e7f6ed; color: #1b5e3b; border: 1px solid #b7dfc6; }
+        .hint { font-size: 12px; color: #6b7a8a; margin: 0 0 10px; }
+        .resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+        .resumen .caja { background: #fff; border: 1px solid #d7e0ea; border-radius: 8px; padding: 10px; }
+        .resumen span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #7a8796; }
+        .resumen b { font-size: 18px; color: #16324f; }
+        .resumen .ok b { color: #1f7a4d; }
+        .resumen .bad b { color: #b42318; }
+        .ruedas { height: 18px; background: #1e3a5f; display: flex; justify-content: space-around; }
+        .rueda { width: 18px; height: 18px; border-radius: 50%; background: #0f1d30; border: 3px solid #6b7c90; margin-top: -4px; }
+        .pos { color: #1f7a4d; font-weight: 700; }
+        .neg { color: #b42318; font-weight: 700; }
+        @media (max-width: 700px) {
+            .top-bar { padding: 2px 10px; }
+            table { display: block; overflow-x: auto; }
+        }
+    </style>
+</head>
+<body>
+    <div class="top-bar">
+        <a href="/portada"><img src="{{ url_for('static', filename='logo.png') }}" alt="Logo"></a>
+        <span class="top-user">{{ current_user.username }}</span>
+        <a href="/logout" class="top-button">Cerrar sesión</a>
+    </div>
+    <div class="wrap">
+        {% with messages = get_flashed_messages() %}
+        {% if messages %}
+        {% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <form method="post" action="{% if es_nuevo %}{{ url_for('crear_grupaje') }}{% else %}{{ url_for('guardar_grupaje', id=grupaje.id) }}{% endif %}" id="fGrupaje">
+            <div class="camion">
+                <div class="cabina">
+                    <h1><i class="fas fa-truck"></i> {% if es_nuevo %}Nuevo camión{% else %}{{ grupaje.numero_interno }}{% endif %}</h1>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                        <a class="btn" href="{{ url_for('lista_grupajes') }}" style="background:#fff;color:#1e3a5f"><i class="fas fa-list"></i> Listado</a>
+                        {% set est = grupaje.estado or 'pendiente' %}
+                        <span class="badge {{ est }}" id="badgeEstado">{{ estados_label.get(est, est) }}</span>
+                    </div>
+                </div>
+                <div class="cuerpo">
+                    <div class="panel">
+                        <h2>Datos del contenedor</h2>
+                        <div class="grid">
+                            <div>
+                                <label>Nº interno</label>
+                                <input value="{{ grupaje.numero_interno }}" readonly>
+                            </div>
+                            <div>
+                                <label for="estado">Estado</label>
+                                <select id="estado" name="estado">
+                                    {% for e in estados %}
+                                    <option value="{{ e }}" {% if (grupaje.estado or 'pendiente') == e %}selected{% endif %}>{{ estados_label[e] }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div>
+                                <label for="proveedor">Proveedor</label>
+                                <select id="proveedor" name="proveedor">
+                                    <option value="">— Seleccionar —</option>
+                                    {% for p in proveedores %}
+                                    <option value="{{ p }}" {% if grupaje.proveedor == p %}selected{% endif %}>{{ p }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div>
+                                <label for="fecha">Fecha</label>
+                                <input id="fecha" name="fecha" type="date" value="{{ grupaje.fecha.isoformat() if grupaje.fecha else '' }}">
+                            </div>
+                            <div>
+                                <label for="destino">Destino</label>
+                                <input id="destino" name="destino" value="{{ grupaje.destino or '' }}">
+                            </div>
+                            <div>
+                                <label for="importe_grupaje">Importe grupaje (€)</label>
+                                <input id="importe_grupaje" name="importe_grupaje" type="number" step="0.01" value="{{ '%.2f'|format(grupaje.importe_grupaje or 0) }}">
+                            </div>
+                            <div>
+                                <label for="numero_grupaje_proveedor">Nº grupaje proveedor</label>
+                                <input id="numero_grupaje_proveedor" name="numero_grupaje_proveedor" value="{{ grupaje.numero_grupaje_proveedor or '' }}">
+                            </div>
+                            <div>
+                                <label for="numero_factura_proveedor">Nº factura proveedor</label>
+                                <input id="numero_factura_proveedor" name="numero_factura_proveedor" value="{{ grupaje.numero_factura_proveedor or '' }}" placeholder="Al rellenar se marca como pagado">
+                            </div>
+                        </div>
+                        <p class="hint" style="margin-top:10px">Cuando hay número de factura de proveedor, el grupaje queda marcado como pagado.</p>
+                    </div>
+
+                    <div class="panel">
+                        <h2>Ingresos / expediciones</h2>
+                        <p class="hint">Añade tantas líneas como necesites. La rentabilidad por expedición reparte los gastos en proporción al ingreso.</p>
+                        <div style="overflow-x:auto">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Cliente</th>
+                                        <th>Exp. Nereid</th>
+                                        <th>Referencia cliente</th>
+                                        <th>Ingreso €</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ingresosBody">
+                                    {% for i in grupaje.ingresos %}
+                                    <tr>
+                                        <td><input name="ing_cliente" value="{{ i.cliente or '' }}"></td>
+                                        <td><input name="ing_exp_nereid" value="{{ i.exp_nereid or '' }}"></td>
+                                        <td><input name="ing_referencia" value="{{ i.referencia_cliente or '' }}"></td>
+                                        <td><input name="ing_ingreso" type="number" step="0.01" value="{{ '%.2f'|format(i.ingreso or 0) }}" class="ingreso"></td>
+                                        <td><button type="button" class="btn sm rojo quitar">✕</button></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="acciones">
+                            <button type="button" class="btn ghost" id="btnAddIngreso"><i class="fas fa-plus"></i> Añadir expedición</button>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <h2>Gastos</h2>
+                        <p class="hint">Concepto, proveedor e importe. Puedes añadir tantas líneas como necesites.</p>
+                        <div style="overflow-x:auto">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Concepto</th>
+                                        <th>Proveedor</th>
+                                        <th>Precio €</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="gastosBody">
+                                    {% for g in grupaje.gastos %}
+                                    <tr>
+                                        <td>
+                                            <select name="gas_concepto">
+                                                {% for c in conceptos %}
+                                                <option value="{{ c }}" {% if g.concepto == c %}selected{% endif %}>{{ conceptos_label[c] }}</option>
+                                                {% endfor %}
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <select name="gas_proveedor">
+                                                <option value="">—</option>
+                                                {% for p in proveedores %}
+                                                <option value="{{ p }}" {% if g.proveedor == p %}selected{% endif %}>{{ p }}</option>
+                                                {% endfor %}
+                                            </select>
+                                        </td>
+                                        <td><input name="gas_precio" type="number" step="0.01" value="{{ '%.2f'|format(g.precio or 0) }}" class="gasto"></td>
+                                        <td><button type="button" class="btn sm rojo quitar-gasto">✕</button></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="acciones">
+                            <button type="button" class="btn ghost" id="btnAddGasto"><i class="fas fa-plus"></i> Añadir gasto</button>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <h2>Rentabilidad del grupaje</h2>
+                        <div class="resumen" id="resumen">
+                            <div class="caja"><span>Total ingresos</span><b id="tIng">{{ '%.2f'|format(totales.total_ingresos) }} €</b></div>
+                            <div class="caja"><span>Total gastos</span><b id="tGas">{{ '%.2f'|format(totales.total_gastos) }} €</b></div>
+                            <div class="caja {{ 'ok' if totales.rentabilidad >= 0 else 'bad' }}"><span>Rentabilidad</span><b id="tRen">{{ '%.2f'|format(totales.rentabilidad) }} €</b></div>
+                            <div class="caja"><span>Margen</span><b id="tMar">{{ '%.1f'|format(totales.margen_pct) }} %</b></div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <h2>Rentabilidad por expedición</h2>
+                        <div style="overflow-x:auto">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Cliente</th>
+                                        <th>Exp. Nereid</th>
+                                        <th>Referencia</th>
+                                        <th>Ingreso</th>
+                                        <th>Gasto asignado</th>
+                                        <th>Rentabilidad</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="detalleExp">
+                                    {% for e in totales.expediciones %}
+                                    <tr>
+                                        <td>{{ e.cliente or '—' }}</td>
+                                        <td>{{ e.exp_nereid or '—' }}</td>
+                                        <td>{{ e.referencia_cliente or '—' }}</td>
+                                        <td>{{ '%.2f'|format(e.ingreso) }} €</td>
+                                        <td>{{ '%.2f'|format(e.gasto_asignado) }} €</td>
+                                        <td class="{{ 'pos' if e.rentabilidad >= 0 else 'neg' }}">{{ '%.2f'|format(e.rentabilidad) }} €</td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="6" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="acciones">
+                        <button class="btn ok" type="submit"><i class="fas fa-save"></i> Guardar</button>
+                    </div>
+                </div>
+                <div class="ruedas"><span class="rueda"></span><span class="rueda"></span><span class="rueda"></span><span class="rueda"></span></div>
+            </div>
+        </form>
+
+        {% if not es_nuevo %}
+        <form method="post" action="{{ url_for('borrar_grupaje', id=grupaje.id) }}" style="margin-top:12px" onsubmit="return confirm('¿Eliminar el grupaje {{ grupaje.numero_interno }}?');">
+            <button class="btn rojo" type="submit"><i class="fas fa-trash"></i> Eliminar grupaje</button>
+        </form>
+        {% endif %}
+    </div>
+    <script>
+    (function () {
+        const body = document.getElementById('ingresosBody');
+        const gastosBody = document.getElementById('gastosBody');
+        const estadoSel = document.getElementById('estado');
+        const badge = document.getElementById('badgeEstado');
+        const estadosLabel = {{ estados_label|tojson }};
+        const conceptos = {{ conceptos|list|tojson }};
+        const conceptosLabel = {{ conceptos_label|tojson }};
+        const proveedores = {{ proveedores|list|tojson }};
+
+        function optsConcepto(sel) {
+            return conceptos.map(c => '<option value="' + c + '"' + (c === sel ? ' selected' : '') + '>' + (conceptosLabel[c] || c) + '</option>').join('');
+        }
+        function optsProveedor(sel) {
+            return '<option value="">—</option>' + proveedores.map(p => '<option value="' + p + '"' + (p === sel ? ' selected' : '') + '>' + p + '</option>').join('');
+        }
+        function filaIngreso() {
+            const tr = document.createElement('tr');
+            tr.innerHTML = '<td><input name="ing_cliente"></td><td><input name="ing_exp_nereid"></td><td><input name="ing_referencia"></td><td><input name="ing_ingreso" type="number" step="0.01" value="0" class="ingreso"></td><td><button type="button" class="btn sm rojo quitar">✕</button></td>';
+            return tr;
+        }
+        function filaGasto() {
+            const tr = document.createElement('tr');
+            tr.innerHTML = '<td><select name="gas_concepto">' + optsConcepto('arrastre') + '</select></td><td><select name="gas_proveedor">' + optsProveedor('') + '</select></td><td><input name="gas_precio" type="number" step="0.01" value="0" class="gasto"></td><td><button type="button" class="btn sm rojo quitar-gasto">✕</button></td>';
+            return tr;
+        }
+        function euro(n) {
+            return (Math.round(n * 100) / 100).toLocaleString('es-ES', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €';
+        }
+        function num(el) {
+            const v = parseFloat((el && el.value || '0').replace(',', '.'));
+            return isNaN(v) ? 0 : v;
+        }
+        function recalc() {
+            const ingresos = [...body.querySelectorAll('.ingreso')].map(num);
+            const totalIng = ingresos.reduce((a, b) => a + b, 0);
+            const gastoLineas = [...gastosBody.querySelectorAll('.gasto')].map(num).reduce((a, b) => a + b, 0);
+            const gasto = num(document.getElementById('importe_grupaje')) + gastoLineas;
+            const ren = totalIng - gasto;
+            const mar = totalIng ? (ren / totalIng) * 100 : 0;
+            document.getElementById('tIng').textContent = euro(totalIng);
+            document.getElementById('tGas').textContent = euro(gasto);
+            document.getElementById('tRen').textContent = euro(ren);
+            document.getElementById('tMar').textContent = mar.toLocaleString('es-ES', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' %';
+            const cajaRen = document.getElementById('tRen').parentElement;
+            cajaRen.classList.toggle('ok', ren >= 0);
+            cajaRen.classList.toggle('bad', ren < 0);
+            const filas = [...body.querySelectorAll('tr')];
+            const det = document.getElementById('detalleExp');
+            if (!filas.length) {
+                det.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>';
+                return;
+            }
+            det.innerHTML = filas.map(tr => {
+                const inputs = tr.querySelectorAll('input');
+                const cliente = inputs[0].value || '—';
+                const exp = inputs[1].value || '—';
+                const ref = inputs[2].value || '—';
+                const ing = num(inputs[3]);
+                const parte = totalIng > 0 ? gasto * (ing / totalIng) : 0;
+                const r = ing - parte;
+                return '<tr><td>' + cliente + '</td><td>' + exp + '</td><td>' + ref + '</td><td>' + euro(ing) + '</td><td>' + euro(parte) + '</td><td class="' + (r >= 0 ? 'pos' : 'neg') + '">' + euro(r) + '</td></tr>';
+            }).join('');
+        }
+        function actualizarEstado() {
+            const e = estadoSel.value || 'pendiente';
+            badge.textContent = estadosLabel[e] || e;
+            badge.className = 'badge ' + e;
+        }
+        document.getElementById('btnAddIngreso').addEventListener('click', () => {
+            body.appendChild(filaIngreso());
+            recalc();
+        });
+        document.getElementById('btnAddGasto').addEventListener('click', () => {
+            gastosBody.appendChild(filaGasto());
+            recalc();
+        });
+        body.addEventListener('click', e => {
+            if (e.target.closest('.quitar')) {
+                e.target.closest('tr').remove();
+                recalc();
+            }
+        });
+        gastosBody.addEventListener('click', e => {
+            if (e.target.closest('.quitar-gasto')) {
+                e.target.closest('tr').remove();
+                recalc();
+            }
+        });
+        document.getElementById('fGrupaje').addEventListener('input', recalc);
+        document.getElementById('fGrupaje').addEventListener('change', e => {
+            if (e.target.id === 'estado') actualizarEstado();
+            recalc();
+        });
+        if (!body.children.length) body.appendChild(filaIngreso());
+        if (!gastosBody.children.length) gastosBody.appendChild(filaGasto());
+        recalc();
+        actualizarEstado();
+    })();
+    </script>
+</body>
+</html>

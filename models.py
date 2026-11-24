@@ -863,3 +863,61 @@ class HorarioSemanal(db.Base):
     nombre_archivo = Column(String(80), nullable=False, default="")
     usuario = Column(String(100), default="")
     fecha_subida = Column(DateTime, nullable=False)
+
+
+class Grupaje(db.Base):
+    """Contenedor/camión de un grupaje con rentabilidad."""
+    __tablename__ = "grupaje"
+    id = Column(Integer, primary_key=True)
+    numero_interno = Column(String(40), nullable=False, unique=True, index=True)
+    importe_grupaje = Column(Float, default=0.0)
+    numero_grupaje_proveedor = Column(String(100), default="")
+    numero_factura_proveedor = Column(String(100), default="")
+    pagado = Column(Boolean, default=False)
+    # pendiente | terminado | liquidado
+    estado = Column(String(20), default="pendiente", index=True)
+    proveedor = Column(String(100), default="")
+    fecha = Column(Date, nullable=True)
+    destino = Column(String(200), default="")
+    # Campos legacy (sustituidos por grupaje_gasto); se mantienen por compatibilidad.
+    importe_distribucion_xpo = Column(Float, default=0.0)
+    importe_arrastre = Column(Float, default=0.0)
+    proveedor_arrastre = Column(String(200), default="")
+    activo = Column(Boolean, default=True)
+    fecha_creacion = Column(DateTime, nullable=False)
+    usuario_creacion = Column(String(100), default="")
+    ingresos = relationship(
+        "GrupajeIngreso",
+        back_populates="grupaje",
+        cascade="all, delete-orphan",
+        order_by="GrupajeIngreso.id",
+    )
+    gastos = relationship(
+        "GrupajeGasto",
+        back_populates="grupaje",
+        cascade="all, delete-orphan",
+        order_by="GrupajeGasto.id",
+    )
+
+
+class GrupajeIngreso(db.Base):
+    """Línea de ingreso / expedición dentro de un grupaje."""
+    __tablename__ = "grupaje_ingreso"
+    id = Column(Integer, primary_key=True)
+    grupaje_id = Column(Integer, ForeignKey("grupaje.id"), nullable=False, index=True)
+    cliente = Column(String(200), default="")
+    exp_nereid = Column(String(100), default="")
+    referencia_cliente = Column(String(200), default="")
+    ingreso = Column(Float, default=0.0)
+    grupaje = relationship("Grupaje", back_populates="ingresos")
+
+
+class GrupajeGasto(db.Base):
+    """Línea de gasto (arrastre / distribución / extra) de un grupaje."""
+    __tablename__ = "grupaje_gasto"
+    id = Column(Integer, primary_key=True)
+    grupaje_id = Column(Integer, ForeignKey("grupaje.id"), nullable=False, index=True)
+    concepto = Column(String(40), default="")
+    proveedor = Column(String(100), default="")
+    precio = Column(Float, default=0.0)
+    grupaje = relationship("Grupaje", back_populates="gastos")
