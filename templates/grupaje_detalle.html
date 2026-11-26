@@ -121,10 +121,9 @@
                             </div>
                             <div>
                                 <label for="numero_factura_proveedor">Nº factura proveedor</label>
-                                <input id="numero_factura_proveedor" name="numero_factura_proveedor" value="{{ grupaje.numero_factura_proveedor or '' }}" placeholder="Al rellenar se marca como pagado">
+                                <input id="numero_factura_proveedor" name="numero_factura_proveedor" value="{{ grupaje.numero_factura_proveedor or '' }}">
                             </div>
                         </div>
-                        <p class="hint" style="margin-top:10px">Cuando hay número de factura de proveedor, el grupaje queda marcado como pagado.</p>
                     </div>
 
                     <div class="panel">
@@ -137,6 +136,7 @@
                                         <th>Cliente</th>
                                         <th>Exp. Nereid</th>
                                         <th>Referencia cliente</th>
+                                        <th>Nº factura</th>
                                         <th>Ingreso €</th>
                                         <th></th>
                                     </tr>
@@ -147,6 +147,7 @@
                                         <td><input name="ing_cliente" value="{{ i.cliente or '' }}"></td>
                                         <td><input name="ing_exp_nereid" value="{{ i.exp_nereid or '' }}"></td>
                                         <td><input name="ing_referencia" value="{{ i.referencia_cliente or '' }}"></td>
+                                        <td><input name="ing_factura" value="{{ i.numero_factura or '' }}"></td>
                                         <td><input name="ing_ingreso" type="number" step="0.01" value="{{ '%.2f'|format(i.ingreso or 0) }}" class="ingreso"></td>
                                         <td><button type="button" class="btn sm rojo quitar">✕</button></td>
                                     </tr>
@@ -221,6 +222,7 @@
                                         <th>Cliente</th>
                                         <th>Exp. Nereid</th>
                                         <th>Referencia</th>
+                                        <th>Nº factura</th>
                                         <th>Ingreso</th>
                                         <th>Gasto asignado</th>
                                         <th>Rentabilidad</th>
@@ -232,12 +234,13 @@
                                         <td>{{ e.cliente or '—' }}</td>
                                         <td>{{ e.exp_nereid or '—' }}</td>
                                         <td>{{ e.referencia_cliente or '—' }}</td>
+                                        <td>{{ e.numero_factura or '—' }}</td>
                                         <td>{{ '%.2f'|format(e.ingreso) }} €</td>
                                         <td>{{ '%.2f'|format(e.gasto_asignado) }} €</td>
                                         <td class="{{ 'pos' if e.rentabilidad >= 0 else 'neg' }}">{{ '%.2f'|format(e.rentabilidad) }} €</td>
                                     </tr>
                                     {% else %}
-                                    <tr><td colspan="6" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>
+                                    <tr><td colspan="7" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>
                                     {% endfor %}
                                 </tbody>
                             </table>
@@ -277,7 +280,7 @@
         }
         function filaIngreso() {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td><input name="ing_cliente"></td><td><input name="ing_exp_nereid"></td><td><input name="ing_referencia"></td><td><input name="ing_ingreso" type="number" step="0.01" value="0" class="ingreso"></td><td><button type="button" class="btn sm rojo quitar">✕</button></td>';
+            tr.innerHTML = '<td><input name="ing_cliente"></td><td><input name="ing_exp_nereid"></td><td><input name="ing_referencia"></td><td><input name="ing_factura"></td><td><input name="ing_ingreso" type="number" step="0.01" value="0" class="ingreso"></td><td><button type="button" class="btn sm rojo quitar">✕</button></td>';
             return tr;
         }
         function filaGasto() {
@@ -309,7 +312,7 @@
             const filas = [...body.querySelectorAll('tr')];
             const det = document.getElementById('detalleExp');
             if (!filas.length) {
-                det.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>';
+                det.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>';
                 return;
             }
             det.innerHTML = filas.map(tr => {
@@ -317,10 +320,11 @@
                 const cliente = inputs[0].value || '—';
                 const exp = inputs[1].value || '—';
                 const ref = inputs[2].value || '—';
-                const ing = num(inputs[3]);
+                const factura = inputs[3].value || '—';
+                const ing = num(inputs[4]);
                 const parte = totalIng > 0 ? gasto * (ing / totalIng) : 0;
                 const r = ing - parte;
-                return '<tr><td>' + cliente + '</td><td>' + exp + '</td><td>' + ref + '</td><td>' + euro(ing) + '</td><td>' + euro(parte) + '</td><td class="' + (r >= 0 ? 'pos' : 'neg') + '">' + euro(r) + '</td></tr>';
+                return '<tr><td>' + cliente + '</td><td>' + exp + '</td><td>' + ref + '</td><td>' + factura + '</td><td>' + euro(ing) + '</td><td>' + euro(parte) + '</td><td class="' + (r >= 0 ? 'pos' : 'neg') + '">' + euro(r) + '</td></tr>';
             }).join('');
         }
         function actualizarEstado() {

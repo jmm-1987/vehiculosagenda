@@ -45,16 +45,88 @@ def _usuario() -> str:
 
 
 def _parse_importe(val) -> float:
+    """Acepta 1234.56 (input number), 1234,56 y 1.234,56 (formato ES)."""
     if val is None or val == "":
         return 0.0
-    texto = str(val).strip().replace("€", "").replace(" ", "").replace(".", "").replace(",", ".")
+    texto = str(val).strip().replace("€", "").replace(" ", "").replace("\u00a0", "")
+    if not texto:
+        return 0.0
+    if "," in texto and "." in texto:
+        # 1.234,56 → miles con punto, decimal con coma
+        texto = texto.replace(".", "").replace(",", ".")
+    elif "," in texto:
+        # 1234,56
+        texto = texto.replace(",", ".")
+    # si solo hay punto: decimal (input type=number) → no tocar
     try:
         return float(texto)
     except ValueError:
-        try:
-            return float(str(val).strip().replace(",", "."))
-        except ValueError:
-            return 0.0
+        return 0.0
+
+
+def _parece_importe_x100(valor: float) -> bool:
+    """Detecta enteros tipo 36464 (← 364.64) o 4717200 (← 47172.00)."""
+    if not valor:
+        return False
+    p = float(valor)
+    if abs(p - round(p)) > 1e-9:
+        return False
+    n = abs(int(round(p)))
+    ult = n % 100
+    # Evitar tocar importes reales pequeños (150, 500, 1190…).
+    # 364.64 → 36464; 154.28 → 15428; 47172.00 → 4717200
+    if n >= 10000:
+        return True
+    if n >= 5000 and ult != 0:
+        return True
+    return False
+
+
+def _reparar_importes_x100() -> int:
+    """Corrige importes multiplicados x100 por el parseo antiguo (una sola vez)."""
+    from sqlalchemy import text
+
+    try:
+        db.session.execute(text(
+            "CREATE TABLE IF NOT EXISTS _meta_app (clave VARCHAR(80) PRIMARY KEY, valor VARCHAR(200))"
+        ))
+        fila = db.session.execute(
+            text("SELECT valor FROM _meta_app WHERE clave = 'grupajes_fix_x100'")
+        ).fetchone()
+        if fila and str(fila[0]) == "1":
+            return 0
+    except Exception:
+        db.session.rollback()
+        return 0
+
+    tocados = 0
+    for g in db.session.query(GrupajeGasto).all():
+        if _parece_importe_x100(g.precio):
+            g.precio = round(float(g.precio) / 100.0, 2)
+            tocados += 1
+    for g in db.session.query(Grupaje).all():
+        for campo in ("importe_grupaje", "importe_distribucion_xpo", "importe_arrastre"):
+            p = getattr(g, campo)
+            if _parece_importe_x100(p):
+                setattr(g, campo, round(float(p) / 100.0, 2))
+                tocados += 1
+        for ing in g.ingresos or []:
+            # Solo ingresos claramente hinchados (evitar tocar 1190 € reales)
+            if _parece_importe_x100(ing.ingreso) and abs(float(ing.ingreso or 0)) >= 10000:
+                ing.ingreso = round(float(ing.ingreso) / 100.0, 2)
+                tocados += 1
+
+    try:
+        db.session.execute(
+            text(
+                "INSERT OR REPLACE INTO _meta_app (clave, valor) VALUES ('grupajes_fix_x100', '1')"
+            )
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return 0
+    return tocados
 
 
 def _parse_fecha(val) -> date | None:
@@ -113,6 +185,7 @@ def _totales(grupaje: Grupaje) -> dict:
             "cliente": linea.cliente or "",
             "exp_nereid": linea.exp_nereid or "",
             "referencia_cliente": linea.referencia_cliente or "",
+            "numero_factura": getattr(linea, "numero_factura", None) or "",
             "ingreso": ingreso,
             "gasto_asignado": parte,
             "rentabilidad": round(ingreso - parte, 2),
@@ -133,9 +206,7 @@ def _totales(grupaje: Grupaje) -> dict:
 def _aplicar_cabecera(grupaje: Grupaje, form) -> None:
     grupaje.importe_grupaje = _parse_importe(form.get("importe_grupaje"))
     grupaje.numero_grupaje_proveedor = (form.get("numero_grupaje_proveedor") or "").strip()[:100]
-    factura = (form.get("numero_factura_proveedor") or "").strip()[:100]
-    grupaje.numero_factura_proveedor = factura
-    grupaje.pagado = bool(factura)
+    grupaje.numero_factura_proveedor = (form.get("numero_factura_proveedor") or "").strip()[:100]
     estado = (form.get("estado") or "pendiente").strip().lower()
     grupaje.estado = estado if estado in ESTADOS else "pendiente"
     proveedor = (form.get("proveedor") or "").strip()
@@ -148,20 +219,23 @@ def _sincronizar_ingresos(grupaje: Grupaje, form) -> None:
     clientes = form.getlist("ing_cliente")
     exps = form.getlist("ing_exp_nereid")
     refs = form.getlist("ing_referencia")
+    facturas = form.getlist("ing_factura")
     importes = form.getlist("ing_ingreso")
-    n = max(len(clientes), len(exps), len(refs), len(importes), 0)
+    n = max(len(clientes), len(exps), len(refs), len(facturas), len(importes), 0)
     nuevas = []
     for i in range(n):
         cliente = (clientes[i] if i < len(clientes) else "").strip()[:200]
         exp = (exps[i] if i < len(exps) else "").strip()[:100]
         ref = (refs[i] if i < len(refs) else "").strip()[:200]
+        factura = (facturas[i] if i < len(facturas) else "").strip()[:100]
         ingreso = _parse_importe(importes[i] if i < len(importes) else 0)
-        if not cliente and not exp and not ref and not ingreso:
+        if not cliente and not exp and not ref and not factura and not ingreso:
             continue
         nuevas.append(GrupajeIngreso(
             cliente=cliente,
             exp_nereid=exp,
             referencia_cliente=ref,
+            numero_factura=factura,
             ingreso=ingreso,
         ))
     grupaje.ingresos.clear()
@@ -198,23 +272,43 @@ def _sincronizar_gastos(grupaje: Grupaje, form) -> None:
 
 
 def register_grupajes_routes(app):
+    try:
+        _reparar_importes_x100()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
 
     @app.route("/grupajes")
     @login_required
     def lista_grupajes():
         q = (request.args.get("q") or "").strip()
         estado = (request.args.get("estado") or "").strip().lower()
+        vista = (request.args.get("vista") or "").strip().lower()
+        if vista not in ("camiones", "lista"):
+            vista = "camiones"
         consulta = db.session.query(Grupaje).filter(Grupaje.activo == True)
         if estado in ESTADOS:
             consulta = consulta.filter(Grupaje.estado == estado)
         if q:
             like = f"%{q.replace('%', '').replace('_', '')}%"
+            ingreso_match = db.session.query(GrupajeIngreso.id).filter(
+                GrupajeIngreso.grupaje_id == Grupaje.id,
+                or_(
+                    GrupajeIngreso.cliente.ilike(like),
+                    GrupajeIngreso.exp_nereid.ilike(like),
+                    GrupajeIngreso.referencia_cliente.ilike(like),
+                    GrupajeIngreso.numero_factura.ilike(like),
+                ),
+            ).exists()
             consulta = consulta.filter(or_(
                 Grupaje.numero_interno.ilike(like),
                 Grupaje.numero_grupaje_proveedor.ilike(like),
                 Grupaje.numero_factura_proveedor.ilike(like),
                 Grupaje.proveedor.ilike(like),
                 Grupaje.destino.ilike(like),
+                ingreso_match,
             ))
         filas = consulta.order_by(Grupaje.id.desc()).all()
         tarjetas = []
@@ -228,6 +322,7 @@ def register_grupajes_routes(app):
             tarjetas=tarjetas,
             busqueda=q,
             estado=estado,
+            vista=vista,
             estados_label=ESTADOS_LABEL,
         )
 

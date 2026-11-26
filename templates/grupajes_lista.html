@@ -22,7 +22,11 @@
         .btn.ok { background: #1f7a4d; }
         .btn.ok:hover { background: #17633e; }
         .btn.rojo { background: #c51500; }
-        .filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; background: #fff; padding: 12px; border-radius: 10px; box-shadow: 0 2px 8px rgba(16,36,64,.06); }
+        .btn.ghost { background: #6c757d; }
+        .btn.vista { background: #d9e2ec; color: #1e3a5f; }
+        .btn.vista.activa { background: #1e3a5f; color: #fff; }
+        .vistas { display: inline-flex; gap: 4px; background: #eef2f6; padding: 3px; border-radius: 8px; }
+        .filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; background: #fff; padding: 12px; border-radius: 10px; box-shadow: 0 2px 8px rgba(16,36,64,.06); align-items: center; }
         .filtros input, .filtros select { padding: 8px 10px; border: 1px solid #cfd8e3; border-radius: 6px; font: inherit; }
         .filtros input[type=search] { flex: 1; min-width: 220px; }
         .flash { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; background: #e7f6ed; color: #1b5e3b; border: 1px solid #b7dfc6; }
@@ -31,7 +35,7 @@
         .camion:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(22,50,79,.18); }
         .cabina { background: #1e3a5f; color: #fff; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .cabina strong { font-size: 16px; letter-spacing: .02em; }
-        .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+        .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; display: inline-block; }
         .badge.pendiente { background: #ffe8c7; color: #8a4b00; }
         .badge.terminado { background: #d6e8ff; color: #1a4d8c; }
         .badge.liquidado { background: #d8f3e3; color: #146c43; }
@@ -48,6 +52,19 @@
         .rueda { width: 18px; height: 18px; border-radius: 50%; background: #0f1d30; border: 3px solid #6b7c90; margin-top: -4px; }
         .vacio { text-align: center; padding: 48px 16px; color: #5b6b7c; background: #fff; border-radius: 12px; }
         .vacio b { display: block; color: #16324f; font-size: 18px; margin-bottom: 6px; }
+        .tabla-wrap { background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(16,36,64,.06); overflow: auto; }
+        table.lista { width: 100%; border-collapse: collapse; min-width: 900px; }
+        table.lista th, table.lista td { padding: 10px 12px; border-bottom: 1px solid #e4ebf2; text-align: left; font-size: 13px; }
+        table.lista th { background: #1e3a5f; color: #fff; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; }
+        table.lista tr:hover td { background: #f3f7fb; }
+        table.lista a.fila { color: inherit; text-decoration: none; font-weight: 600; color: #1e3a5f; }
+        table.lista a.fila:hover { text-decoration: underline; }
+        .pos { color: #1f7a4d; font-weight: 700; }
+        .neg { color: #b42318; font-weight: 700; }
+        .num { text-align: right; white-space: nowrap; }
+        @media (max-width: 700px) {
+            .top-bar { padding: 2px 10px; }
+        }
     </style>
 </head>
 <body>
@@ -63,6 +80,14 @@
                 <p class="sub">Cada contenedor es un camión. Abre uno para cargar expediciones y ver la rentabilidad.</p>
             </div>
             <div class="acciones">
+                <div class="vistas">
+                    <a class="btn vista {% if vista != 'lista' %}activa{% endif %}"
+                       href="{{ url_for('lista_grupajes', q=busqueda, estado=estado, vista='camiones') }}"
+                       title="Vista camiones"><i class="fas fa-th-large"></i> Camiones</a>
+                    <a class="btn vista {% if vista == 'lista' %}activa{% endif %}"
+                       href="{{ url_for('lista_grupajes', q=busqueda, estado=estado, vista='lista') }}"
+                       title="Vista lista"><i class="fas fa-list"></i> Lista</a>
+                </div>
                 <a class="btn ok" href="{{ url_for('nuevo_grupaje') }}"><i class="fas fa-plus"></i> Abrir camión</a>
                 <a class="btn rojo" href="/portada"><i class="fas fa-arrow-left"></i> Volver</a>
             </div>
@@ -75,7 +100,8 @@
         {% endwith %}
 
         <form class="filtros" method="get">
-            <input type="search" name="q" value="{{ busqueda or '' }}" placeholder="Nº interno, proveedor, destino, factura…">
+            <input type="hidden" name="vista" value="{{ vista or 'camiones' }}">
+            <input type="search" name="q" value="{{ busqueda or '' }}" placeholder="Nº interno, proveedor, destino, cliente, exp. Nereid, factura…">
             <select name="estado">
                 <option value="">Todos los estados</option>
                 <option value="pendiente" {% if estado == 'pendiente' %}selected{% endif %}>Pendiente</option>
@@ -86,34 +112,74 @@
         </form>
 
         {% if tarjetas %}
-        <div class="rejilla">
-            {% for t in tarjetas %}
-            {% set g = t.grupaje %}
-            {% set tot = t.totales %}
-            {% set est = g.estado or 'pendiente' %}
-            <a class="camion" href="{{ url_for('editar_grupaje', id=g.id) }}">
-                <div class="cabina">
-                    <strong>{{ g.numero_interno }}</strong>
-                    <span class="badge {{ est }}">{{ estados_label.get(est, est) }}</span>
-                </div>
-                <div class="caja">
-                    <div class="meta">
-                        <div>Proveedor: <b>{{ g.proveedor or '—' }}</b></div>
-                        <div>Destino: <b>{{ g.destino or '—' }}</b></div>
-                        <div>Fecha: <b>{{ g.fecha.strftime('%d/%m/%Y') if g.fecha else '—' }}</b></div>
-                        <div>Expediciones: <b>{{ tot.n_ingresos }}</b></div>
+            {% if vista == 'lista' %}
+            <div class="tabla-wrap">
+                <table class="lista">
+                    <thead>
+                        <tr>
+                            <th>Nº interno</th>
+                            <th>Estado</th>
+                            <th>Proveedor</th>
+                            <th>Destino</th>
+                            <th>Fecha</th>
+                            <th>Exp.</th>
+                            <th class="num">Ingresos</th>
+                            <th class="num">Gastos</th>
+                            <th class="num">Rentabilidad</th>
+                            <th class="num">Margen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for t in tarjetas %}
+                        {% set g = t.grupaje %}
+                        {% set tot = t.totales %}
+                        {% set est = g.estado or 'pendiente' %}
+                        <tr>
+                            <td><a class="fila" href="{{ url_for('editar_grupaje', id=g.id) }}">{{ g.numero_interno }}</a></td>
+                            <td><span class="badge {{ est }}">{{ estados_label.get(est, est) }}</span></td>
+                            <td>{{ g.proveedor or '—' }}</td>
+                            <td>{{ g.destino or '—' }}</td>
+                            <td>{{ g.fecha.strftime('%d/%m/%Y') if g.fecha else '—' }}</td>
+                            <td>{{ tot.n_ingresos }}</td>
+                            <td class="num">{{ '%.2f'|format(tot.total_ingresos) }} €</td>
+                            <td class="num">{{ '%.2f'|format(tot.total_gastos) }} €</td>
+                            <td class="num {{ 'pos' if tot.rentabilidad >= 0 else 'neg' }}">{{ '%.2f'|format(tot.rentabilidad) }} €</td>
+                            <td class="num">{{ '%.1f'|format(tot.margen_pct) }} %</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="rejilla">
+                {% for t in tarjetas %}
+                {% set g = t.grupaje %}
+                {% set tot = t.totales %}
+                {% set est = g.estado or 'pendiente' %}
+                <a class="camion" href="{{ url_for('editar_grupaje', id=g.id) }}">
+                    <div class="cabina">
+                        <strong>{{ g.numero_interno }}</strong>
+                        <span class="badge {{ est }}">{{ estados_label.get(est, est) }}</span>
                     </div>
-                    <div class="nums">
-                        <div><span>Ingresos</span><b>{{ '%.2f'|format(tot.total_ingresos) }} €</b></div>
-                        <div><span>Gastos</span><b>{{ '%.2f'|format(tot.total_gastos) }} €</b></div>
-                        <div class="{{ 'ok' if tot.rentabilidad >= 0 else 'bad' }}"><span>Rentabilidad</span><b>{{ '%.2f'|format(tot.rentabilidad) }} €</b></div>
-                        <div><span>Margen</span><b>{{ '%.1f'|format(tot.margen_pct) }} %</b></div>
+                    <div class="caja">
+                        <div class="meta">
+                            <div>Proveedor: <b>{{ g.proveedor or '—' }}</b></div>
+                            <div>Destino: <b>{{ g.destino or '—' }}</b></div>
+                            <div>Fecha: <b>{{ g.fecha.strftime('%d/%m/%Y') if g.fecha else '—' }}</b></div>
+                            <div>Expediciones: <b>{{ tot.n_ingresos }}</b></div>
+                        </div>
+                        <div class="nums">
+                            <div><span>Ingresos</span><b>{{ '%.2f'|format(tot.total_ingresos) }} €</b></div>
+                            <div><span>Gastos</span><b>{{ '%.2f'|format(tot.total_gastos) }} €</b></div>
+                            <div class="{{ 'ok' if tot.rentabilidad >= 0 else 'bad' }}"><span>Rentabilidad</span><b>{{ '%.2f'|format(tot.rentabilidad) }} €</b></div>
+                            <div><span>Margen</span><b>{{ '%.1f'|format(tot.margen_pct) }} %</b></div>
+                        </div>
                     </div>
-                </div>
-                <div class="ruedas"><span class="rueda"></span><span class="rueda"></span><span class="rueda"></span></div>
-            </a>
-            {% endfor %}
-        </div>
+                    <div class="ruedas"><span class="rueda"></span><span class="rueda"></span><span class="rueda"></span></div>
+                </a>
+                {% endfor %}
+            </div>
+            {% endif %}
         {% else %}
         <div class="vacio">
             <b>No hay grupajes</b>

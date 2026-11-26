@@ -908,6 +908,7 @@ class GrupajeIngreso(db.Base):
     cliente = Column(String(200), default="")
     exp_nereid = Column(String(100), default="")
     referencia_cliente = Column(String(200), default="")
+    numero_factura = Column(String(100), default="")
     ingreso = Column(Float, default=0.0)
     grupaje = relationship("Grupaje", back_populates="ingresos")
 
