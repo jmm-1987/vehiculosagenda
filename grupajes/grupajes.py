@@ -172,10 +172,15 @@ def _totales(grupaje: Grupaje) -> dict:
         )
     total_gastos = round(gasto_grupaje + gasto_lineas, 2)
     rentabilidad = round(total_ingresos - total_gastos, 2)
+    total_palets = sum(int(round(float(getattr(i, "numero_palets", None) or 0))) for i in ingresos)
     detalle = []
     for linea in ingresos:
         ingreso = float(linea.ingreso or 0)
-        if total_ingresos > 0:
+        palets = int(round(float(getattr(linea, "numero_palets", None) or 0)))
+        # Reparto de gastos por palets; si no hay palets, cae a proporción de ingreso.
+        if total_palets > 0:
+            parte = total_gastos * (palets / total_palets)
+        elif total_ingresos > 0:
             parte = total_gastos * (ingreso / total_ingresos)
         else:
             parte = 0.0
@@ -186,6 +191,7 @@ def _totales(grupaje: Grupaje) -> dict:
             "exp_nereid": linea.exp_nereid or "",
             "referencia_cliente": linea.referencia_cliente or "",
             "numero_factura": getattr(linea, "numero_factura", None) or "",
+            "numero_palets": palets,
             "ingreso": ingreso,
             "gasto_asignado": parte,
             "rentabilidad": round(ingreso - parte, 2),
@@ -193,6 +199,7 @@ def _totales(grupaje: Grupaje) -> dict:
     return {
         "total_ingresos": total_ingresos,
         "total_gastos": total_gastos,
+        "total_palets": total_palets,
         "gasto_grupaje": round(gasto_grupaje, 2),
         "gasto_lineas": gasto_lineas,
         "rentabilidad": rentabilidad,
@@ -220,22 +227,27 @@ def _sincronizar_ingresos(grupaje: Grupaje, form) -> None:
     exps = form.getlist("ing_exp_nereid")
     refs = form.getlist("ing_referencia")
     facturas = form.getlist("ing_factura")
+    palets = form.getlist("ing_palets")
     importes = form.getlist("ing_ingreso")
-    n = max(len(clientes), len(exps), len(refs), len(facturas), len(importes), 0)
+    n = max(len(clientes), len(exps), len(refs), len(facturas), len(palets), len(importes), 0)
     nuevas = []
     for i in range(n):
         cliente = (clientes[i] if i < len(clientes) else "").strip()[:200]
         exp = (exps[i] if i < len(exps) else "").strip()[:100]
         ref = (refs[i] if i < len(refs) else "").strip()[:200]
         factura = (facturas[i] if i < len(facturas) else "").strip()[:100]
+        n_palets = int(round(_parse_importe(palets[i] if i < len(palets) else 0)))
+        if n_palets < 0:
+            n_palets = 0
         ingreso = _parse_importe(importes[i] if i < len(importes) else 0)
-        if not cliente and not exp and not ref and not factura and not ingreso:
+        if not cliente and not exp and not ref and not factura and not n_palets and not ingreso:
             continue
         nuevas.append(GrupajeIngreso(
             cliente=cliente,
             exp_nereid=exp,
             referencia_cliente=ref,
             numero_factura=factura,
+            numero_palets=n_palets,
             ingreso=ingreso,
         ))
     grupaje.ingresos.clear()
