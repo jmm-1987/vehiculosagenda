@@ -905,6 +905,8 @@ class GrupajeIngreso(db.Base):
     __tablename__ = "grupaje_ingreso"
     id = Column(Integer, primary_key=True)
     grupaje_id = Column(Integer, ForeignKey("grupaje.id"), nullable=False, index=True)
+    # Clave estable en el formulario para vincular gastos a esta expedición.
+    linea_uid = Column(String(40), default="")
     cliente = Column(String(200), default="")
     exp_nereid = Column(String(100), default="")
     referencia_cliente = Column(String(200), default="")
@@ -912,6 +914,11 @@ class GrupajeIngreso(db.Base):
     numero_palets = Column(Float, default=0.0)
     ingreso = Column(Float, default=0.0)
     grupaje = relationship("Grupaje", back_populates="ingresos")
+    gastos = relationship(
+        "GrupajeGasto",
+        back_populates="ingreso",
+        foreign_keys="GrupajeGasto.ingreso_id",
+    )
 
 
 class GrupajeGasto(db.Base):
@@ -919,7 +926,14 @@ class GrupajeGasto(db.Base):
     __tablename__ = "grupaje_gasto"
     id = Column(Integer, primary_key=True)
     grupaje_id = Column(Integer, ForeignKey("grupaje.id"), nullable=False, index=True)
+    ingreso_id = Column(Integer, ForeignKey("grupaje_ingreso.id"), nullable=True, index=True)
+    ingreso_uid = Column(String(40), default="")
     concepto = Column(String(40), default="")
     proveedor = Column(String(100), default="")
     precio = Column(Float, default=0.0)
     grupaje = relationship("Grupaje", back_populates="gastos")
+    ingreso = relationship(
+        "GrupajeIngreso",
+        back_populates="gastos",
+        foreign_keys=[ingreso_id],
+    )

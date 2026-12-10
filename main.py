@@ -89,6 +89,9 @@ try:
     ensure_column_exists('grupaje', 'destino', 'VARCHAR(200)', '')
     ensure_column_exists('grupaje_ingreso', 'numero_factura', 'VARCHAR(100)', '')
     ensure_column_exists('grupaje_ingreso', 'numero_palets', 'FLOAT', 0.0)
+    ensure_column_exists('grupaje_ingreso', 'linea_uid', 'VARCHAR(40)', '')
+    ensure_column_exists('grupaje_gasto', 'ingreso_id', 'INTEGER', None)
+    ensure_column_exists('grupaje_gasto', 'ingreso_uid', 'VARCHAR(40)', '')
     # La tabla factura_proforma se creará automáticamente con SQLAlchemy
 except Exception as e:
     print(f"Error en migraciones: {e}")

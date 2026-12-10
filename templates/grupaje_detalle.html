@@ -128,7 +128,7 @@
 
                     <div class="panel">
                         <h2>Ingresos / expediciones</h2>
-                        <p class="hint">Añade tantas líneas como necesites. La rentabilidad por expedición reparte los gastos en proporción a los palets.</p>
+                        <p class="hint">Añade tantas líneas como necesites. El importe general se reparte por palets; «Gasto directo» se resta de ese general y va solo a la expedición elegida.</p>
                         <div style="overflow-x:auto">
                             <table>
                                 <thead>
@@ -144,8 +144,11 @@
                                 </thead>
                                 <tbody id="ingresosBody">
                                     {% for i in grupaje.ingresos %}
-                                    <tr>
-                                        <td><input name="ing_cliente" value="{{ i.cliente or '' }}"></td>
+                                    <tr data-uid="{{ i.linea_uid }}">
+                                        <td>
+                                            <input type="hidden" name="ing_uid" value="{{ i.linea_uid }}">
+                                            <input name="ing_cliente" value="{{ i.cliente or '' }}">
+                                        </td>
                                         <td><input name="ing_exp_nereid" value="{{ i.exp_nereid or '' }}"></td>
                                         <td><input name="ing_referencia" value="{{ i.referencia_cliente or '' }}"></td>
                                         <td><input name="ing_factura" value="{{ i.numero_factura or '' }}"></td>
@@ -164,11 +167,12 @@
 
                     <div class="panel">
                         <h2>Gastos</h2>
-                        <p class="hint">Concepto, proveedor e importe. Puedes añadir tantas líneas como necesites.</p>
+                        <p class="hint">Cada gasto debe ir ligado a una expedición. «Gasto directo» usa el proveedor del viaje, resta del coste general y deja esa expedición fuera del reparto del resto.</p>
                         <div style="overflow-x:auto">
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>Expedición</th>
                                         <th>Concepto</th>
                                         <th>Proveedor</th>
                                         <th>Precio €</th>
@@ -179,17 +183,28 @@
                                     {% for g in grupaje.gastos %}
                                     <tr>
                                         <td>
-                                            <select name="gas_concepto">
+                                            <select name="gas_ingreso_uid" class="gas-exp">
+                                                <option value="">— Elegir —</option>
+                                                {% for i in grupaje.ingresos %}
+                                                <option value="{{ i.linea_uid }}" {% if g.ingreso_uid == i.linea_uid or (g.ingreso_id and g.ingreso_id == i.id) %}selected{% endif %}>
+                                                    {{ i.cliente or 'Sin cliente' }} · {{ i.exp_nereid or '—' }}
+                                                </option>
+                                                {% endfor %}
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <select name="gas_concepto" class="gas-concepto">
                                                 {% for c in conceptos %}
                                                 <option value="{{ c }}" {% if g.concepto == c %}selected{% endif %}>{{ conceptos_label[c] }}</option>
                                                 {% endfor %}
                                             </select>
                                         </td>
                                         <td>
-                                            <select name="gas_proveedor">
+                                            {% set es_directo = g.concepto == 'gasto_directo' %}
+                                            <select name="gas_proveedor" class="gas-proveedor" {% if es_directo %}disabled{% endif %}>
                                                 <option value="">—</option>
                                                 {% for p in proveedores %}
-                                                <option value="{{ p }}" {% if g.proveedor == p %}selected{% endif %}>{{ p }}</option>
+                                                <option value="{{ p }}" {% if (grupaje.proveedor if es_directo else g.proveedor) == p %}selected{% endif %}>{{ p }}</option>
                                                 {% endfor %}
                                             </select>
                                         </td>
@@ -275,21 +290,66 @@
         const conceptos = {{ conceptos|list|tojson }};
         const conceptosLabel = {{ conceptos_label|tojson }};
         const proveedores = {{ proveedores|list|tojson }};
+        let proveedorViaje = {{ (grupaje.proveedor or '')|tojson }};
 
+        function uid() {
+            return Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 6);
+        }
+        function esc(s) {
+            return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+        }
+        function esGastoDirecto(concepto) {
+            return String(concepto || '').toLowerCase().replace(/\s+/g, '_') === 'gasto_directo';
+        }
         function optsConcepto(sel) {
             return conceptos.map(c => '<option value="' + c + '"' + (c === sel ? ' selected' : '') + '>' + (conceptosLabel[c] || c) + '</option>').join('');
         }
         function optsProveedor(sel) {
             return '<option value="">—</option>' + proveedores.map(p => '<option value="' + p + '"' + (p === sel ? ' selected' : '') + '>' + p + '</option>').join('');
         }
+        function aplicarProveedorFila(tr) {
+            const concepto = (tr.querySelector('select.gas-concepto') || {}).value || '';
+            const sel = tr.querySelector('select.gas-proveedor');
+            if (!sel) return;
+            if (esGastoDirecto(concepto)) {
+                sel.value = proveedorViaje || '';
+                sel.disabled = true;
+            } else {
+                sel.disabled = false;
+            }
+        }
+        function aplicarProveedoresTodos() {
+            gastosBody.querySelectorAll('tr').forEach(aplicarProveedorFila);
+        }
+        function optsExpedicion(sel) {
+            const filas = [...body.querySelectorAll('tr')];
+            let html = '<option value="">— Elegir —</option>';
+            filas.forEach(tr => {
+                const u = (tr.querySelector('input[name="ing_uid"]') || {}).value || '';
+                const inputs = [...tr.querySelectorAll('input')].filter(i => i.name !== 'ing_uid');
+                const cliente = (inputs[0] && inputs[0].value) || 'Sin cliente';
+                const exp = (inputs[1] && inputs[1].value) || '—';
+                html += '<option value="' + esc(u) + '"' + (u === sel ? ' selected' : '') + '>' + esc(cliente) + ' · ' + esc(exp) + '</option>';
+            });
+            return html;
+        }
+        function refrescarSelectsExp() {
+            gastosBody.querySelectorAll('select.gas-exp').forEach(sel => {
+                const actual = sel.value;
+                sel.innerHTML = optsExpedicion(actual);
+            });
+        }
         function filaIngreso() {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td><input name="ing_cliente"></td><td><input name="ing_exp_nereid"></td><td><input name="ing_referencia"></td><td><input name="ing_factura"></td><td><input name="ing_palets" type="number" step="1" min="0" value="0" style="max-width:90px"></td><td><input name="ing_ingreso" type="number" step="0.01" value="0" class="ingreso"></td><td><button type="button" class="btn sm rojo quitar">✕</button></td>';
+            const u = uid();
+            tr.dataset.uid = u;
+            tr.innerHTML = '<td><input type="hidden" name="ing_uid" value="' + u + '"><input name="ing_cliente"></td><td><input name="ing_exp_nereid"></td><td><input name="ing_referencia"></td><td><input name="ing_factura"></td><td><input name="ing_palets" type="number" step="1" min="0" value="0" style="max-width:90px"></td><td><input name="ing_ingreso" type="number" step="0.01" value="0" class="ingreso"></td><td><button type="button" class="btn sm rojo quitar">✕</button></td>';
             return tr;
         }
         function filaGasto() {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td><select name="gas_concepto">' + optsConcepto('arrastre') + '</select></td><td><select name="gas_proveedor">' + optsProveedor('') + '</select></td><td><input name="gas_precio" type="number" step="0.01" value="0" class="gasto"></td><td><button type="button" class="btn sm rojo quitar-gasto">✕</button></td>';
+            tr.innerHTML = '<td><select name="gas_ingreso_uid" class="gas-exp">' + optsExpedicion('') + '</select></td><td><select name="gas_concepto" class="gas-concepto">' + optsConcepto('arrastre') + '</select></td><td><select name="gas_proveedor" class="gas-proveedor">' + optsProveedor('') + '</select></td><td><input name="gas_precio" type="number" step="0.01" value="0" class="gasto"></td><td><button type="button" class="btn sm rojo quitar-gasto">✕</button></td>';
+            aplicarProveedorFila(tr);
             return tr;
         }
         function euro(n) {
@@ -299,11 +359,42 @@
             const v = parseFloat((el && el.value || '0').replace(',', '.'));
             return isNaN(v) ? 0 : v;
         }
+        function datosIngreso(tr) {
+            const uidEl = tr.querySelector('input[name="ing_uid"]');
+            const inputs = [...tr.querySelectorAll('input')].filter(i => i.name !== 'ing_uid');
+            return {
+                uid: uidEl ? uidEl.value : '',
+                cliente: inputs[0] ? inputs[0].value : '',
+                exp: inputs[1] ? inputs[1].value : '',
+                ref: inputs[2] ? inputs[2].value : '',
+                factura: inputs[3] ? inputs[3].value : '',
+                palets: num(inputs[4]),
+                ingreso: num(inputs[5]),
+            };
+        }
         function recalc() {
-            const ingresos = [...body.querySelectorAll('.ingreso')].map(num);
-            const totalIng = ingresos.reduce((a, b) => a + b, 0);
-            const gastoLineas = [...gastosBody.querySelectorAll('.gasto')].map(num).reduce((a, b) => a + b, 0);
-            const gasto = num(document.getElementById('importe_grupaje')) + gastoLineas;
+            const filas = [...body.querySelectorAll('tr')].map(datosIngreso);
+            const totalIng = filas.reduce((a, f) => a + f.ingreso, 0);
+            const gastoGrupaje = num(document.getElementById('importe_grupaje'));
+            let carvePorUid = {};
+            let otroPorUid = {};
+            let otroSin = 0;
+            let totalCarve = 0;
+            let totalOtros = 0;
+            [...gastosBody.querySelectorAll('tr')].forEach(tr => {
+                const precio = num(tr.querySelector('.gasto'));
+                const u = (tr.querySelector('select.gas-exp') || {}).value || '';
+                const concepto = (tr.querySelector('select.gas-concepto') || {}).value || '';
+                if (esGastoDirecto(concepto) && u) {
+                    totalCarve += precio;
+                    carvePorUid[u] = (carvePorUid[u] || 0) + precio;
+                } else {
+                    totalOtros += precio;
+                    if (u) otroPorUid[u] = (otroPorUid[u] || 0) + precio;
+                    else otroSin += precio;
+                }
+            });
+            const gasto = Math.max(gastoGrupaje, totalCarve) + totalOtros;
             const ren = totalIng - gasto;
             const mar = totalIng ? (ren / totalIng) * 100 : 0;
             document.getElementById('tIng').textContent = euro(totalIng);
@@ -313,26 +404,25 @@
             const cajaRen = document.getElementById('tRen').parentElement;
             cajaRen.classList.toggle('ok', ren >= 0);
             cajaRen.classList.toggle('bad', ren < 0);
-            const filas = [...body.querySelectorAll('tr')];
             const det = document.getElementById('detalleExp');
             if (!filas.length) {
                 det.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#6b7a8a">Sin expediciones todavía.</td></tr>';
                 return;
             }
-            const totalPalets = filas.reduce((a, tr) => a + num(tr.querySelectorAll('input')[4]), 0);
-            det.innerHTML = filas.map(tr => {
-                const inputs = tr.querySelectorAll('input');
-                const cliente = inputs[0].value || '—';
-                const exp = inputs[1].value || '—';
-                const ref = inputs[2].value || '—';
-                const factura = inputs[3].value || '—';
-                const palets = num(inputs[4]);
-                const ing = num(inputs[5]);
-                let parte = 0;
-                if (totalPalets > 0) parte = gasto * (palets / totalPalets);
-                else if (totalIng > 0) parte = gasto * (ing / totalIng);
-                const r = ing - parte;
-                return '<tr><td>' + cliente + '</td><td>' + exp + '</td><td>' + ref + '</td><td>' + factura + '</td><td>' + Math.round(palets) + '</td><td>' + euro(ing) + '</td><td>' + euro(parte) + '</td><td class="' + (r >= 0 ? 'pos' : 'neg') + '">' + euro(r) + '</td></tr>';
+            const baseComun = Math.max(0, gastoGrupaje - totalCarve) + otroSin;
+            const filasReparto = filas.filter(f => !carvePorUid[f.uid]);
+            const paletsReparto = filasReparto.reduce((a, f) => a + f.palets, 0);
+            const ingReparto = filasReparto.reduce((a, f) => a + f.ingreso, 0);
+            det.innerHTML = filas.map(f => {
+                const excluida = !!carvePorUid[f.uid];
+                let parteComun = 0;
+                if (!excluida) {
+                    if (paletsReparto > 0) parteComun = baseComun * (f.palets / paletsReparto);
+                    else if (ingReparto > 0) parteComun = baseComun * (f.ingreso / ingReparto);
+                }
+                const parte = (carvePorUid[f.uid] || 0) + (otroPorUid[f.uid] || 0) + parteComun;
+                const r = f.ingreso - parte;
+                return '<tr><td>' + esc(f.cliente || '—') + '</td><td>' + esc(f.exp || '—') + '</td><td>' + esc(f.ref || '—') + '</td><td>' + esc(f.factura || '—') + '</td><td>' + Math.round(f.palets) + '</td><td>' + euro(f.ingreso) + '</td><td>' + euro(parte) + '</td><td class="' + (r >= 0 ? 'pos' : 'neg') + '">' + euro(r) + '</td></tr>';
             }).join('');
         }
         function actualizarEstado() {
@@ -342,6 +432,7 @@
         }
         document.getElementById('btnAddIngreso').addEventListener('click', () => {
             body.appendChild(filaIngreso());
+            refrescarSelectsExp();
             recalc();
         });
         document.getElementById('btnAddGasto').addEventListener('click', () => {
@@ -351,6 +442,7 @@
         body.addEventListener('click', e => {
             if (e.target.closest('.quitar')) {
                 e.target.closest('tr').remove();
+                refrescarSelectsExp();
                 recalc();
             }
         });
@@ -360,13 +452,34 @@
                 recalc();
             }
         });
-        document.getElementById('fGrupaje').addEventListener('input', recalc);
-        document.getElementById('fGrupaje').addEventListener('change', e => {
-            if (e.target.id === 'estado') actualizarEstado();
+        document.getElementById('fGrupaje').addEventListener('input', e => {
+            if (e.target.name === 'ing_cliente' || e.target.name === 'ing_exp_nereid') refrescarSelectsExp();
             recalc();
         });
+        document.getElementById('fGrupaje').addEventListener('change', e => {
+            if (e.target.id === 'estado') actualizarEstado();
+            if (e.target.id === 'proveedor') {
+                proveedorViaje = e.target.value || '';
+                aplicarProveedoresTodos();
+            }
+            if (e.target.classList.contains('gas-concepto')) aplicarProveedorFila(e.target.closest('tr'));
+            recalc();
+        });
+        document.getElementById('fGrupaje').addEventListener('submit', () => {
+            // Los select disabled no se envían: reactivar con el valor forzado.
+            gastosBody.querySelectorAll('tr').forEach(tr => {
+                const sel = tr.querySelector('select.gas-proveedor');
+                const concepto = (tr.querySelector('select.gas-concepto') || {}).value || '';
+                if (sel && esGastoDirecto(concepto)) {
+                    sel.disabled = false;
+                    sel.value = proveedorViaje || '';
+                }
+            });
+        });
         if (!body.children.length) body.appendChild(filaIngreso());
+        refrescarSelectsExp();
         if (!gastosBody.children.length) gastosBody.appendChild(filaGasto());
+        aplicarProveedoresTodos();
         recalc();
         actualizarEstado();
     })();

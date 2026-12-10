@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, date
+from uuid import uuid4
 
 from flask import flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -10,18 +11,24 @@ from sqlalchemy import or_
 import db
 from models import Grupaje, GrupajeIngreso, GrupajeGasto
 
+
+def _nuevo_uid() -> str:
+    return uuid4().hex[:12]
+
 ESTADOS = ("pendiente", "terminado", "liquidado")
 ESTADOS_LABEL = {
     "pendiente": "Pendiente",
     "terminado": "Terminado",
     "liquidado": "Liquidado",
 }
-CONCEPTOS_GASTO = ("arrastre", "distribucion", "extra")
+CONCEPTOS_GASTO = ("arrastre", "distribucion", "extra", "gasto_directo")
 CONCEPTOS_LABEL = {
     "arrastre": "Arrastre",
     "distribucion": "Distribución",
     "extra": "Extra",
+    "gasto_directo": "Gasto directo",
 }
+CONCEPTO_GASTO_DIRECTO = "gasto_directo"
 PROVEEDORES = (
     "XPO",
     "Transnatur",
@@ -157,42 +164,110 @@ def _siguiente_numero() -> str:
     return f"{prefijo}{n:05d}"
 
 
+def _es_gasto_directo(concepto: str) -> bool:
+    c = (concepto or "").strip().lower().replace(" ", "_")
+    return c in (CONCEPTO_GASTO_DIRECTO, "gastodirecto")
+
+
 def _totales(grupaje: Grupaje) -> dict:
     ingresos = list(grupaje.ingresos or [])
     gastos = list(grupaje.gastos or [])
     total_ingresos = round(sum(float(i.ingreso or 0) for i in ingresos), 2)
-    gasto_lineas = round(sum(float(g.precio or 0) for g in gastos), 2)
     gasto_grupaje = float(grupaje.importe_grupaje or 0)
-    # Compatibilidad: si no hay líneas nuevas, usar campos legacy.
+    total_palets = sum(int(round(float(getattr(i, "numero_palets", None) or 0))) for i in ingresos)
+
+    # gasto_directo: se detrae del importe general y va solo a su expedición (no se reparte).
+    # resto de líneas: coste adicional ligado a expedición (o sin vincular → por palets).
+    directo_por_uid: dict[str, float] = {}
+    directo_por_id: dict[int, float] = {}
+    otro_por_uid: dict[str, float] = {}
+    otro_por_id: dict[int, float] = {}
+    otro_sin_vincular = 0.0
+    total_gasto_directo = 0.0
+    total_otros = 0.0
+
     if not gastos:
-        gasto_lineas = round(
+        otro_sin_vincular = round(
             float(grupaje.importe_distribucion_xpo or 0)
             + float(grupaje.importe_arrastre or 0),
             2,
         )
-    total_gastos = round(gasto_grupaje + gasto_lineas, 2)
+        total_otros = otro_sin_vincular
+    else:
+        for g in gastos:
+            precio = float(g.precio or 0)
+            uid = (getattr(g, "ingreso_uid", None) or "").strip()
+            iid = getattr(g, "ingreso_id", None)
+            if _es_gasto_directo(g.concepto) and (uid or iid):
+                total_gasto_directo += precio
+                if uid:
+                    directo_por_uid[uid] = directo_por_uid.get(uid, 0.0) + precio
+                elif iid:
+                    directo_por_id[int(iid)] = directo_por_id.get(int(iid), 0.0) + precio
+            else:
+                total_otros += precio
+                if uid:
+                    otro_por_uid[uid] = otro_por_uid.get(uid, 0.0) + precio
+                elif iid:
+                    otro_por_id[int(iid)] = otro_por_id.get(int(iid), 0.0) + precio
+                else:
+                    otro_sin_vincular += precio
+
+    # Lo ya asignado como gasto directo no se vuelve a repartir entre el resto.
+    base_reparto = max(0.0, gasto_grupaje - total_gasto_directo) + otro_sin_vincular
+    # Si los directos superan el general, el exceso es coste adicional.
+    total_gastos = round(max(gasto_grupaje, total_gasto_directo) + total_otros, 2)
+    gasto_lineas = round(total_gasto_directo + total_otros, 2)
     rentabilidad = round(total_ingresos - total_gastos, 2)
-    total_palets = sum(int(round(float(getattr(i, "numero_palets", None) or 0))) for i in ingresos)
+
+    # Expediciones con gasto directo quedan fuera del reparto del coste común.
+    uids_excluidos = set(directo_por_uid.keys())
+    ids_excluidos = set(directo_por_id.keys())
+    palets_reparto = 0
+    ingresos_reparto = 0.0
+    for linea in ingresos:
+        uid = (getattr(linea, "linea_uid", None) or "").strip()
+        excluida = uid in uids_excluidos or (
+            linea.id is not None and int(linea.id) in ids_excluidos
+        )
+        if excluida:
+            continue
+        palets_reparto += int(round(float(getattr(linea, "numero_palets", None) or 0)))
+        ingresos_reparto += float(linea.ingreso or 0)
+
     detalle = []
     for linea in ingresos:
         ingreso = float(linea.ingreso or 0)
         palets = int(round(float(getattr(linea, "numero_palets", None) or 0)))
-        # Reparto de gastos por palets; si no hay palets, cae a proporción de ingreso.
-        if total_palets > 0:
-            parte = total_gastos * (palets / total_palets)
-        elif total_ingresos > 0:
-            parte = total_gastos * (ingreso / total_ingresos)
+        uid = (getattr(linea, "linea_uid", None) or "").strip()
+        parte_directo = directo_por_uid.get(uid, 0.0)
+        parte_otro = otro_por_uid.get(uid, 0.0)
+        if linea.id:
+            parte_directo += directo_por_id.get(int(linea.id), 0.0)
+            parte_otro += otro_por_id.get(int(linea.id), 0.0)
+        excluida = uid in uids_excluidos or (
+            linea.id is not None and int(linea.id) in ids_excluidos
+        )
+        if excluida:
+            parte_comun = 0.0
+        elif palets_reparto > 0:
+            parte_comun = base_reparto * (palets / palets_reparto)
+        elif ingresos_reparto > 0:
+            parte_comun = base_reparto * (ingreso / ingresos_reparto)
         else:
-            parte = 0.0
-        parte = round(parte, 2)
+            parte_comun = 0.0
+        parte = round(parte_directo + parte_otro + parte_comun, 2)
         detalle.append({
             "id": linea.id,
+            "linea_uid": uid,
             "cliente": linea.cliente or "",
             "exp_nereid": linea.exp_nereid or "",
             "referencia_cliente": linea.referencia_cliente or "",
             "numero_factura": getattr(linea, "numero_factura", None) or "",
             "numero_palets": palets,
             "ingreso": ingreso,
+            "gasto_directo": round(parte_directo, 2),
+            "excluida_reparto": excluida,
             "gasto_asignado": parte,
             "rentabilidad": round(ingreso - parte, 2),
         })
@@ -202,6 +277,9 @@ def _totales(grupaje: Grupaje) -> dict:
         "total_palets": total_palets,
         "gasto_grupaje": round(gasto_grupaje, 2),
         "gasto_lineas": gasto_lineas,
+        "gasto_directo_total": round(total_gasto_directo, 2),
+        "gasto_comun_reparto": round(base_reparto, 2),
+        "gasto_sin_vincular": round(otro_sin_vincular, 2),
         "rentabilidad": rentabilidad,
         "margen_pct": round((rentabilidad / total_ingresos) * 100, 2) if total_ingresos else 0.0,
         "expediciones": detalle,
@@ -223,13 +301,16 @@ def _aplicar_cabecera(grupaje: Grupaje, form) -> None:
 
 
 def _sincronizar_ingresos(grupaje: Grupaje, form) -> None:
+    # Primero gastos: evitan FK rotas al recrear expediciones.
+    grupaje.gastos.clear()
+    uids = form.getlist("ing_uid")
     clientes = form.getlist("ing_cliente")
     exps = form.getlist("ing_exp_nereid")
     refs = form.getlist("ing_referencia")
     facturas = form.getlist("ing_factura")
     palets = form.getlist("ing_palets")
     importes = form.getlist("ing_ingreso")
-    n = max(len(clientes), len(exps), len(refs), len(facturas), len(palets), len(importes), 0)
+    n = max(len(uids), len(clientes), len(exps), len(refs), len(facturas), len(palets), len(importes), 0)
     nuevas = []
     for i in range(n):
         cliente = (clientes[i] if i < len(clientes) else "").strip()[:200]
@@ -240,9 +321,11 @@ def _sincronizar_ingresos(grupaje: Grupaje, form) -> None:
         if n_palets < 0:
             n_palets = 0
         ingreso = _parse_importe(importes[i] if i < len(importes) else 0)
+        uid = (uids[i] if i < len(uids) else "").strip()[:40] or _nuevo_uid()
         if not cliente and not exp and not ref and not factura and not n_palets and not ingreso:
             continue
         nuevas.append(GrupajeIngreso(
+            linea_uid=uid,
             cliente=cliente,
             exp_nereid=exp,
             referencia_cliente=ref,
@@ -259,28 +342,51 @@ def _sincronizar_gastos(grupaje: Grupaje, form) -> None:
     conceptos = form.getlist("gas_concepto")
     proveedores = form.getlist("gas_proveedor")
     precios = form.getlist("gas_precio")
-    n = max(len(conceptos), len(proveedores), len(precios), 0)
+    uids = form.getlist("gas_ingreso_uid")
+    n = max(len(conceptos), len(proveedores), len(precios), len(uids), 0)
+    por_uid = {(i.linea_uid or ""): i for i in (grupaje.ingresos or []) if i.linea_uid}
     nuevas = []
     for i in range(n):
         concepto = (conceptos[i] if i < len(conceptos) else "").strip().lower()
         if concepto == "distribución":
             concepto = "distribucion"
+        if concepto.replace(" ", "_") in ("gasto_directo", "gastodirecto") or concepto == "gasto directo":
+            concepto = CONCEPTO_GASTO_DIRECTO
         proveedor = (proveedores[i] if i < len(proveedores) else "").strip()
         precio = _parse_importe(precios[i] if i < len(precios) else 0)
-        if not concepto and not proveedor and not precio:
+        ingreso_uid = (uids[i] if i < len(uids) else "").strip()[:40]
+        if not concepto and not proveedor and not precio and not ingreso_uid:
             continue
         if concepto not in CONCEPTOS_GASTO:
             concepto = concepto[:40]
-        if proveedor not in PROVEEDORES:
+        # Gasto directo: siempre el proveedor general del viaje.
+        if concepto == CONCEPTO_GASTO_DIRECTO:
+            proveedor = (grupaje.proveedor or "").strip()[:100]
+        elif proveedor not in PROVEEDORES:
             proveedor = proveedor[:100]
+        ingreso = por_uid.get(ingreso_uid)
         nuevas.append(GrupajeGasto(
             concepto=concepto,
             proveedor=proveedor,
             precio=precio,
+            ingreso_uid=ingreso_uid,
+            ingreso_id=ingreso.id if ingreso is not None else None,
         ))
+    # ingresos ya limpió gastos; por si se llama solo:
     grupaje.gastos.clear()
     for linea in nuevas:
         grupaje.gastos.append(linea)
+
+
+def _asegurar_uids(grupaje: Grupaje) -> None:
+    for linea in grupaje.ingresos or []:
+        if not (linea.linea_uid or "").strip():
+            linea.linea_uid = _nuevo_uid()
+    for g in grupaje.gastos or []:
+        if (g.ingreso_uid or "").strip():
+            continue
+        if g.ingreso_id and g.ingreso is not None and (g.ingreso.linea_uid or "").strip():
+            g.ingreso_uid = g.ingreso.linea_uid
 
 
 def register_grupajes_routes(app):
@@ -339,6 +445,7 @@ def register_grupajes_routes(app):
         )
 
     def _ctx_detalle(g: Grupaje, es_nuevo: bool = False):
+        _asegurar_uids(g)
         return dict(
             grupaje=g,
             totales=_totales(g),
@@ -383,6 +490,7 @@ def register_grupajes_routes(app):
         db.session.add(g)
         db.session.flush()
         _sincronizar_ingresos(g, request.form)
+        db.session.flush()
         _sincronizar_gastos(g, request.form)
         db.session.commit()
         flash(f"Camión {g.numero_interno} guardado.")
@@ -406,6 +514,7 @@ def register_grupajes_routes(app):
             return redirect(url_for("lista_grupajes"))
         _aplicar_cabecera(g, request.form)
         _sincronizar_ingresos(g, request.form)
+        db.session.flush()
         _sincronizar_gastos(g, request.form)
         db.session.commit()
         flash("Grupaje guardado.")
